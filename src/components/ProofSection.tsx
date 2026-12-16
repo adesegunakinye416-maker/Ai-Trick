@@ -231,6 +231,8 @@ interface FeedbackCardProps {
   slotId: string;
   assignment?: SectionAssignmentRecord | null;
   title: string;
+  hasCustomTitle?: boolean;
+  badgeLabel?: string;
   placeholderNote: string;
   featured?: boolean;
   onOpenLightbox: (item: LightboxState) => void;
@@ -240,6 +242,8 @@ const FeedbackScreenshotCard: React.FC<FeedbackCardProps> = ({
   slotId,
   assignment,
   title,
+  hasCustomTitle = false,
+  badgeLabel,
   placeholderNote,
   featured = false,
   onOpenLightbox,
@@ -273,7 +277,12 @@ const FeedbackScreenshotCard: React.FC<FeedbackCardProps> = ({
     const fullUrl = getOptimizedCloudinaryUrl(assignment.secureUrl, {
       width: 2000,
     });
-    const displayTitle = resolveCleanDisplayTitle(assignment.assetTitle, title);
+    const displayTitle = hasCustomTitle
+      ? title
+      : resolveCleanDisplayTitle(assignment.assetTitle, title);
+    const displayBadge =
+      (badgeLabel || '').trim() ||
+      (featured ? 'Featured Capture' : 'Member Feedback');
     const presentation = resolveSlotPresentation(assignment, {
       focalPosition: 'center',
       objectFit: 'contain',
@@ -334,12 +343,12 @@ const FeedbackScreenshotCard: React.FC<FeedbackCardProps> = ({
             )}
           </div>
 
-          <figcaption className="px-3 pt-3.5 pb-1.5 flex items-center justify-between gap-3">
-            <span className="text-xs sm:text-sm font-bold text-[#151515] truncate">
+          <figcaption className="px-3 pt-3.5 pb-1.5 flex items-start justify-between gap-3">
+            <span className="text-xs sm:text-sm font-bold text-[#151515] leading-snug">
               {displayTitle}
             </span>
-            <span className="text-[11px] font-mono-num uppercase tracking-wider text-[#555555] whitespace-nowrap shrink-0">
-              {featured ? 'Featured Capture' : 'Member Feedback'}
+            <span className="text-[11px] font-mono-num uppercase tracking-wider text-[#555555] whitespace-nowrap shrink-0 pt-0.5">
+              {displayBadge}
             </span>
           </figcaption>
         </figure>
@@ -370,7 +379,8 @@ const FeedbackScreenshotCard: React.FC<FeedbackCardProps> = ({
 
       <div className="relative z-10 flex items-center justify-between gap-2 px-1.5 pt-1 text-[11px] font-mono-num">
         <span className="uppercase tracking-wider font-bold text-[#151515] whitespace-nowrap shrink-0">
-          {featured ? 'Featured Screenshot' : 'Member Capture'}
+          {(badgeLabel || '').trim() ||
+            (featured ? 'Featured Screenshot' : 'Member Capture')}
         </span>
         <span className="text-[#555555]/75 truncate min-w-0 text-right">
           {slotId}
@@ -416,6 +426,7 @@ interface CreationShowcaseCardProps {
   categoryKey: Exclude<ProofCreationCategoryKey, 'all'>;
   categoryLabel: string;
   title: string;
+  hasCustomTitle?: boolean;
   summary: string;
   useCases: string;
   placeholderNote: string;
@@ -430,6 +441,7 @@ const CreationShowcaseCard: React.FC<CreationShowcaseCardProps> = ({
   categoryKey,
   categoryLabel,
   title,
+  hasCustomTitle = false,
   summary,
   useCases,
   placeholderNote,
@@ -475,10 +487,9 @@ const CreationShowcaseCard: React.FC<CreationShowcaseCardProps> = ({
           width: isVideo ? 1440 : 2000,
         })
       : '';
-  const displayTitle = resolveCleanDisplayTitle(
-    live ? assignment?.assetTitle : undefined,
-    title
-  );
+  const displayTitle = hasCustomTitle
+    ? title
+    : resolveCleanDisplayTitle(live ? assignment?.assetTitle : undefined, title);
   const hasLiveVisual = Boolean(live && optimizedUrl);
   const presentation = resolveSlotPresentation(assignment, {
     focalPosition: 'center',
@@ -880,17 +891,20 @@ export const ProofSection: React.FC<ProofSectionProps> = React.memo(({
   const canonicalCreationSlots = copy.aiCreations.slots;
 
   const horizontalCreationItems = [
-    ...canonicalCreationSlots.map((slot) => ({
-      key: slot.id,
-      slotId: slot.slotId,
-      assignment: assignments[slot.slotId],
-      categoryKey: slot.categoryKey,
-      categoryLabel: slot.categoryLabel,
-      title: slot.label,
-      summary: slot.summary,
-      useCases: slot.useCases,
-      placeholderNote: slot.spec,
-    })),
+    ...canonicalCreationSlots
+      .filter((slot) => assignments[slot.slotId]?.visible !== false)
+      .map((slot) => ({
+        key: slot.id,
+        slotId: slot.slotId,
+        assignment: assignments[slot.slotId],
+        categoryKey: slot.categoryKey,
+        categoryLabel: slot.categoryLabel,
+        title: slot.label,
+        hasCustomTitle: slot.hasCustomLabel,
+        summary: slot.summary,
+        useCases: slot.useCases,
+        placeholderNote: slot.spec,
+      })),
     ...dynamicCreationRecords.map((rec) => {
       const inferredKey = inferCreationCategoryKey(rec);
       return {
@@ -903,6 +917,7 @@ export const ProofSection: React.FC<ProofSectionProps> = React.memo(({
           rec.assetTitle,
           getCategoryDisplayLabel(inferredKey)
         ),
+        hasCustomTitle: Boolean(rec.assetTitle && rec.assetTitle.trim()),
         summary:
           'Additional AI showcase visual published directly from the Weekly AI Tools library.',
         useCases: 'AI visual showcase · Full-size preview',
@@ -915,37 +930,40 @@ export const ProofSection: React.FC<ProofSectionProps> = React.memo(({
     buildDualMarqueeRows(horizontalCreationItems, 4);
 
   // Block 02 items: Member Experiences / Student Proofs (unified vertical layout)
-  const featuredFeedbackSlot = PROOF_AREAS.studentFeedback.slots[0];
-  const supportingFeedbackSlots = [
-    ...PROOF_AREAS.studentFeedback.slots.slice(1),
-    ...PROOF_AREAS.memberExperiences.slots,
-  ];
   const allFeedbackItems = [
-    {
-      key: featuredFeedbackSlot.id,
-      slotId: featuredFeedbackSlot.slotId,
-      assignment: assignments[featuredFeedbackSlot.slotId],
-      title: featuredFeedbackSlot.label,
-      placeholderNote: featuredFeedbackSlot.spec,
-      featured: true,
-    },
-    ...supportingFeedbackSlots.map((slot) => ({
-      key: slot.id,
-      slotId: slot.slotId,
-      assignment: assignments[slot.slotId],
-      title: slot.label,
-      placeholderNote: slot.spec,
-      featured: false,
-    })),
+    ...copy.studentFeedback.slots
+      .filter((slot) => assignments[slot.slotId]?.visible !== false)
+      .map((slot) => ({
+        key: slot.id,
+        slotId: slot.slotId,
+        assignment: assignments[slot.slotId],
+        title: slot.label,
+        hasCustomTitle: slot.hasCustomLabel,
+        badgeLabel: slot.badgeLabel,
+        placeholderNote: slot.spec,
+        featured: slot.featured,
+      })),
     ...dynamicFeedbackRecords.map((rec) => ({
       key: rec.slotId,
       slotId: rec.slotId,
       assignment: rec,
       title: rec.assetTitle || rec.slotLabel,
+      hasCustomTitle: Boolean(rec.assetTitle && rec.assetTitle.trim()),
+      badgeLabel:
+        rec.altText &&
+        rec.altText.trim().length > 0 &&
+        rec.altText.trim().length <= 28 &&
+        !rec.altText.startsWith('http')
+          ? rec.altText.trim()
+          : 'Member Feedback',
       placeholderNote: 'Genuine member feedback capture',
       featured: false,
     })),
-  ];
+  ].sort((a, b) => {
+    const orderA = a.assignment?.displayOrder ?? 999;
+    const orderB = b.assignment?.displayOrder ?? 999;
+    return orderA - orderB;
+  });
 
   // Block 03 items: 3 canonical Telegram device screens + dynamic uploads
   const allTelegramDevices = [
@@ -1069,6 +1087,7 @@ export const ProofSection: React.FC<ProofSectionProps> = React.memo(({
                           categoryKey={item.categoryKey}
                           categoryLabel={item.categoryLabel}
                           title={item.title}
+                          hasCustomTitle={item.hasCustomTitle}
                           summary={item.summary}
                           useCases={item.useCases}
                           placeholderNote={item.placeholderNote}
@@ -1114,6 +1133,7 @@ export const ProofSection: React.FC<ProofSectionProps> = React.memo(({
                           categoryKey={item.categoryKey}
                           categoryLabel={item.categoryLabel}
                           title={item.title}
+                          hasCustomTitle={item.hasCustomTitle}
                           summary={item.summary}
                           useCases={item.useCases}
                           placeholderNote={item.placeholderNote}
@@ -1176,6 +1196,8 @@ export const ProofSection: React.FC<ProofSectionProps> = React.memo(({
                   slotId={item.slotId}
                   assignment={item.assignment}
                   title={item.title}
+                  hasCustomTitle={item.hasCustomTitle}
+                  badgeLabel={item.badgeLabel}
                   placeholderNote={item.placeholderNote}
                   featured={item.featured}
                   onOpenLightbox={setLightbox}

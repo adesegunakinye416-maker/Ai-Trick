@@ -530,6 +530,70 @@ export const LANDING_COPY_FIELDS: LandingCopyFieldDefinition[] = [
     defaultValue: PROOF_AREAS.studentFeedback.description,
   },
   {
+    key: 'proof_feedback_1_title',
+    sectionId: 'proof',
+    groupLabel: 'Member Experience Card 01 (Featured)',
+    label: 'Experience 01 Write-Up (Under Image)',
+    multiline: true,
+    helperText: 'Displayed directly underneath the first featured Member Experience image or video.',
+    defaultValue: PROOF_AREAS.studentFeedback.slots[0].label,
+  },
+  {
+    key: 'proof_feedback_1_badge',
+    sectionId: 'proof',
+    groupLabel: 'Member Experience Card 01 (Featured)',
+    label: 'Experience 01 Right Tag',
+    defaultValue: 'Featured Capture',
+  },
+  {
+    key: 'proof_feedback_2_title',
+    sectionId: 'proof',
+    groupLabel: 'Member Experience Card 02',
+    label: 'Experience 02 Write-Up (Under Image)',
+    multiline: true,
+    helperText: 'Displayed directly underneath Member Experience 02.',
+    defaultValue: PROOF_AREAS.studentFeedback.slots[1].label,
+  },
+  {
+    key: 'proof_feedback_2_badge',
+    sectionId: 'proof',
+    groupLabel: 'Member Experience Card 02',
+    label: 'Experience 02 Right Tag',
+    defaultValue: 'Member Feedback',
+  },
+  {
+    key: 'proof_experience_1_title',
+    sectionId: 'proof',
+    groupLabel: 'Member Experience Card 03',
+    label: 'Experience 03 Write-Up (Under Image)',
+    multiline: true,
+    helperText: 'Displayed directly underneath Member Experience 03.',
+    defaultValue: PROOF_AREAS.memberExperiences.slots[0].label,
+  },
+  {
+    key: 'proof_experience_1_badge',
+    sectionId: 'proof',
+    groupLabel: 'Member Experience Card 03',
+    label: 'Experience 03 Right Tag',
+    defaultValue: 'Member Feedback',
+  },
+  {
+    key: 'proof_experience_2_title',
+    sectionId: 'proof',
+    groupLabel: 'Member Experience Card 04',
+    label: 'Experience 04 Write-Up (Under Image)',
+    multiline: true,
+    helperText: 'Displayed directly underneath Member Experience 04.',
+    defaultValue: PROOF_AREAS.memberExperiences.slots[1].label,
+  },
+  {
+    key: 'proof_experience_2_badge',
+    sectionId: 'proof',
+    groupLabel: 'Member Experience Card 04',
+    label: 'Experience 04 Right Tag',
+    defaultValue: 'Member Feedback',
+  },
+  {
     key: 'proof_telegram_tag',
     sectionId: 'proof',
     groupLabel: 'Block 03: Inside the Channel',
@@ -1084,14 +1148,27 @@ export interface ResolvedLandingCopy {
       description: string;
       stageFootNote: string;
       nextLinkLabel: string;
-      slots: typeof PROOF_AREAS.aiCreations.slots;
+      slots: Array<
+        (typeof PROOF_AREAS.aiCreations.slots)[number] & {
+          hasCustomLabel?: boolean;
+        }
+      >;
     };
     studentFeedback: {
       areaId: string;
       areaTag: string;
       title: string;
       description: string;
-      slots: typeof PROOF_AREAS.studentFeedback.slots;
+      slots: Array<{
+        id: string;
+        slotId: string;
+        featured: boolean;
+        label: string;
+        hasCustomLabel: boolean;
+        badgeLabel: string;
+        spec: string;
+        aspectRatio: '16:9' | '4:3';
+      }>;
     };
     telegramScreenshots: {
       areaId: string;
@@ -1251,19 +1328,42 @@ export function resolveLandingCopy(
         description: t('proof_creations_description'),
         stageFootNote: t('proof_creations_footnote'),
         nextLinkLabel: t('proof_creations_next_link'),
-        slots: PROOF_AREAS.aiCreations.slots.map((slot) => ({
-          ...slot,
-          categoryLabel: t(`proof_creation_${slot.genreNumber}_category`),
-          label: t(`proof_creation_${slot.genreNumber}_title`),
-          summary: t(`proof_creation_${slot.genreNumber}_summary`),
-        })),
+        slots: PROOF_AREAS.aiCreations.slots.map((slot) => {
+          const titleKey = `proof_creation_${slot.genreNumber}_title`;
+          return {
+            ...slot,
+            categoryLabel: t(`proof_creation_${slot.genreNumber}_category`),
+            label: t(titleKey),
+            hasCustomLabel: Object.prototype.hasOwnProperty.call(
+              overrides,
+              titleKey
+            ),
+            summary: t(`proof_creation_${slot.genreNumber}_summary`),
+          };
+        }),
       },
       studentFeedback: {
         areaId: PROOF_AREAS.studentFeedback.areaId,
         areaTag: t('proof_feedback_tag'),
         title: t('proof_feedback_title'),
         description: t('proof_feedback_description'),
-        slots: PROOF_AREAS.studentFeedback.slots,
+        slots: [
+          ...PROOF_AREAS.studentFeedback.slots,
+          ...PROOF_AREAS.memberExperiences.slots,
+        ].map((slot) => {
+          const keyPrefix = slot.slotId.replace(/-/g, '_');
+          const titleKey = `${keyPrefix}_title`;
+          const badgeKey = `${keyPrefix}_badge`;
+          return {
+            ...slot,
+            label: t(titleKey),
+            hasCustomLabel: Object.prototype.hasOwnProperty.call(
+              overrides,
+              titleKey
+            ),
+            badgeLabel: t(badgeKey),
+          };
+        }),
       },
       telegramScreenshots: {
         areaId: PROOF_AREAS.telegramScreenshots.areaId,

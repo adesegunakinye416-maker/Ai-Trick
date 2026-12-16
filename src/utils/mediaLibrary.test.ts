@@ -5,6 +5,10 @@ import {
   MEDIA_CATEGORIES,
   ADMIN_NAV_SECTIONS,
   LANDING_PAGE_MEDIA_SLOTS,
+  getDedicatedNavTabForSection,
+  parseCloudinaryCropFromUrl,
+  stripCloudinaryCropFromUrl,
+  applyCloudinaryCropToUrl,
   getOptimizedCloudinaryUrl,
   getCloudinaryResponsiveImageAttrs,
   getCloudinaryVideoPosterUrl,
@@ -34,22 +38,27 @@ test('MEDIA_CATEGORIES contains all 11 required categories in exact format', () 
   ]);
 });
 
-test('ADMIN_NAV_SECTIONS contains all 12 required dashboard navigation sections including Page Copy Editor and Course Access Notifications', () => {
+test('ADMIN_NAV_SECTIONS mirrors the landing page sections from top to bottom without overlapping media tabs', () => {
   const labels = ADMIN_NAV_SECTIONS.map((s) => s.label);
   assert.deepEqual(labels, [
     'Overview',
-    'Page Copy Editor',
-    'Website Media',
-    'Media Library',
-    'Landing Page Manager',
-    'Hero Section',
-    'Discovery Showcase',
-    'Membership Showcase',
-    'Testimonials and Proof',
+    'Header & Hero',
+    'Problem Section',
+    'Solution Section',
+    'Experiences & Proof',
+    'Pricing, FAQ & Footer',
     'Offer Management',
-    'Course Access Notifications',
+    'Access Notifications',
+    'Media Library',
     'Cloudinary Settings',
   ]);
+  assert.equal(getDedicatedNavTabForSection('hero'), 'hero-section');
+  assert.equal(getDedicatedNavTabForSection('the-problem'), 'problem-section');
+  assert.equal(getDedicatedNavTabForSection('resource-showcase'), 'solution-section');
+  assert.equal(
+    getDedicatedNavTabForSection('testimonials-and-proof'),
+    'testimonials-and-proof'
+  );
 });
 
 test('generateCloudinarySignature produces deterministic SHA-1 signature sorted by parameter name', () => {
@@ -103,6 +112,44 @@ test('getCloudinaryResponsiveImageAttrs builds sorted srcSet variants and sizes 
   assert.ok(attrs.srcSet?.includes('480w'));
   assert.ok(attrs.srcSet?.includes('768w'));
   assert.ok(attrs.srcSet?.includes('1080w'));
+});
+
+test('Cloudinary crop helpers apply, parse, strip, and chain cleanly with responsive optimization', () => {
+  const raw =
+    'https://res.cloudinary.com/demo/image/upload/v17000000/weekly_ai_tools/feedback.jpg';
+
+  const cropped = applyCloudinaryCropToUrl(raw, {
+    x: 40,
+    y: 80,
+    width: 600,
+    height: 450,
+  });
+  assert.equal(
+    cropped,
+    'https://res.cloudinary.com/demo/image/upload/c_crop,x_40,y_80,w_600,h_450/v17000000/weekly_ai_tools/feedback.jpg'
+  );
+
+  assert.deepEqual(parseCloudinaryCropFromUrl(cropped), {
+    x: 40,
+    y: 80,
+    width: 600,
+    height: 450,
+  });
+
+  const optimizedCropped = getOptimizedCloudinaryUrl(cropped, { width: 720 });
+  assert.equal(
+    optimizedCropped,
+    'https://res.cloudinary.com/demo/image/upload/c_crop,x_40,y_80,w_600,h_450/f_auto,q_auto,w_720,c_limit/v17000000/weekly_ai_tools/feedback.jpg'
+  );
+
+  const attrs = getCloudinaryResponsiveImageAttrs(cropped, {
+    widths: [400, 720],
+    sizes: '100vw',
+  });
+  assert.ok(attrs.srcSet?.includes('c_crop,x_40,y_80,w_600,h_450/f_auto,q_auto,w_400,c_limit/'));
+
+  assert.equal(stripCloudinaryCropFromUrl(optimizedCropped), raw);
+  assert.equal(applyCloudinaryCropToUrl(cropped, null), raw);
 });
 
 test('getCloudinaryVideoPosterUrl builds lightweight first-frame WebP/AVIF auto poster URLs for Cloudinary videos', () => {

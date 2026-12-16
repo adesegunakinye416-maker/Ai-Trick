@@ -1,5 +1,4 @@
-import React from 'react';
-import { Lock } from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
 import {
   formatNairaPrice,
   MEMBERSHIP_PRICE_NAIRA,
@@ -17,6 +16,8 @@ export interface FooterProps {
 }
 
 const DEFAULT_RESOLVED = resolveLandingCopy();
+const ADMIN_TAP_THRESHOLD = 5;
+const ADMIN_TAP_RESET_MS = 3000;
 
 export const Footer: React.FC<FooterProps> = React.memo(({
   onNavigateAdmin,
@@ -24,6 +25,39 @@ export const Footer: React.FC<FooterProps> = React.memo(({
   copy = DEFAULT_RESOLVED.footer,
   navLinks = DEFAULT_RESOLVED.header.navLinks,
 }) => {
+  const tapCountRef = useRef(0);
+  const resetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopyrightTap = () => {
+    if (!onNavigateAdmin) return;
+
+    tapCountRef.current += 1;
+
+    if (resetTimerRef.current !== null) {
+      window.clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+    }
+
+    if (tapCountRef.current >= ADMIN_TAP_THRESHOLD) {
+      tapCountRef.current = 0;
+      onNavigateAdmin();
+      return;
+    }
+
+    resetTimerRef.current = window.setTimeout(() => {
+      tapCountRef.current = 0;
+      resetTimerRef.current = null;
+    }, ADMIN_TAP_RESET_MS);
+  };
+
   const formattedPrice =
     formattedActivePrice || formatNairaPrice(MEMBERSHIP_PRICE_NAIRA);
   const resolvedDescription = copy.descriptionTemplate.replace(
@@ -68,21 +102,14 @@ export const Footer: React.FC<FooterProps> = React.memo(({
         </div>
 
         <div className="pt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#9BA3B8]">
-          <p>
+          <p
+            onClick={handleCopyrightTap}
+            className="select-none"
+          >
             © {new Date().getFullYear()} {copy.copyrightText}
           </p>
           <div className="flex items-center gap-4">
             <span>{copy.tagline}</span>
-            {onNavigateAdmin && (
-              <button
-                type="button"
-                onClick={onNavigateAdmin}
-                className="inline-flex items-center gap-1 text-xs font-mono-num text-[#9BA3B8] hover:text-[#C8F542] transition-colors cursor-pointer"
-              >
-                <Lock className="w-3 h-3" aria-hidden="true" />
-                <span>Admin Portal (/admin)</span>
-              </button>
-            )}
           </div>
         </div>
       </div>

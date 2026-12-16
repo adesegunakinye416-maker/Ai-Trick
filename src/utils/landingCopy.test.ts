@@ -44,6 +44,9 @@ test('resolveLandingCopy merges overrides cleanly while keeping untouched defaul
     problem_card_01_title: 'Running Out of Free AI Credits Too Soon.',
     solution_headline: 'Every Tested AI Tool in One Private Hub.',
     proof_headline: 'Watch What Members Build With AI.',
+    proof_feedback_1_title: 'Sarah built her first product commercial in 20 minutes.',
+    proof_feedback_1_badge: 'Verified Member',
+    proof_experience_2_title: 'Tunde shared his studio character animation workflow.',
     pricing_headline: 'Lock In Lifetime Early Access Today.',
     faq_1_question: 'Do I pay once or monthly?',
     faq_7_question: 'Is support available inside the group?',
@@ -67,6 +70,20 @@ test('resolveLandingCopy merges overrides cleanly while keeping untouched defaul
     'Every Tested AI Tool in One Private Hub.'
   );
   assert.equal(resolved.proof.headline, 'Watch What Members Build With AI.');
+  assert.equal(resolved.proof.studentFeedback.slots.length, 4);
+  assert.equal(
+    resolved.proof.studentFeedback.slots[0].label,
+    'Sarah built her first product commercial in 20 minutes.'
+  );
+  assert.equal(
+    resolved.proof.studentFeedback.slots[0].badgeLabel,
+    'Verified Member'
+  );
+  assert.equal(resolved.proof.studentFeedback.slots[0].hasCustomLabel, true);
+  assert.equal(
+    resolved.proof.studentFeedback.slots[3].label,
+    'Tunde shared his studio character animation workflow.'
+  );
   assert.equal(
     resolved.pricing.headline,
     'Lock In Lifetime Early Access Today.'

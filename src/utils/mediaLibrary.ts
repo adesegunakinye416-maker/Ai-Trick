@@ -19,55 +19,37 @@ export const ADMIN_NAV_SECTIONS = [
     id: 'overview',
     label: 'Overview',
     shortLabel: 'Overview',
-    description: 'Platform metrics, storage overview, recent uploads, and missing assignments',
-  },
-  {
-    id: 'landing-copy',
-    label: 'Page Copy Editor',
-    shortLabel: 'Page Copy',
-    description: 'Edit every headline, paragraph, card, FAQ, button, and footer write-up on the landing page',
-  },
-  {
-    id: 'website-media',
-    label: 'Website Media',
-    shortLabel: 'Website Media',
-    description: 'Search, preview, replace, and configure every live image and video across the public website',
-  },
-  {
-    id: 'media-library',
-    label: 'Media Library',
-    shortLabel: 'Media Library',
-    description: 'Upload, preview, search, filter, replace, and manage Cloudinary images and videos',
-  },
-  {
-    id: 'landing-page-manager',
-    label: 'Landing Page Manager',
-    shortLabel: 'Page Manager',
-    description: 'Visual section-by-section assignment manager showing live and missing media across the page',
+    description: 'Platform metrics, storage overview, recent uploads, and quick section jump links',
   },
   {
     id: 'hero-section',
-    label: 'Hero Section',
-    shortLabel: 'Hero Section',
-    description: 'Dedicated controls for the Hero overview video and Hero poster thumbnail',
+    label: 'Header & Hero',
+    shortLabel: 'Hero',
+    description: 'Edit navigation header copy, hero headlines, CTA overrides, hero video, and poster thumbnail together',
   },
   {
-    id: 'discovery-showcase',
-    label: 'Discovery Showcase',
-    shortLabel: 'Discovery',
-    description: 'Manage the four AI Discovery Showcase cards, display order, and visual examples',
+    id: 'problem-section',
+    label: 'Problem Section',
+    shortLabel: 'Problem',
+    description: 'Edit the Problem intro, closing banner, and all 6 Roadblock Cards with their background images side-by-side',
   },
   {
-    id: 'membership-showcase',
-    label: 'Membership Showcase',
-    shortLabel: 'Membership',
-    description: 'Telegram smartphone mockup carousel, AI resource cards, and Inside the Membership gallery',
+    id: 'solution-section',
+    label: 'Solution Section',
+    shortLabel: 'Solution',
+    description: 'Edit the Solution intro, Weekly Discovery copy, and the 4 AI Resource Cards right beside their visuals',
   },
   {
     id: 'testimonials-and-proof',
-    label: 'Testimonials and Proof',
-    shortLabel: 'Proof & Results',
-    description: 'Member feedback captures, student creations, and Telegram resource screenshots',
+    label: 'Experiences & Proof',
+    shortLabel: 'Proof',
+    description: 'Edit images, crop frames, and write-ups together for What AI Can Create, Member Experiences, and Telegram Previews',
+  },
+  {
+    id: 'pricing-faq-footer',
+    label: 'Pricing, FAQ & Footer',
+    shortLabel: 'Pricing & FAQ',
+    description: 'Edit Pricing card highlights, Membership benefits, Join steps, FAQ questions, Final CTA, and Footer copy',
   },
   {
     id: 'offer-management',
@@ -77,9 +59,15 @@ export const ADMIN_NAV_SECTIONS = [
   },
   {
     id: 'course-notifications',
-    label: 'Course Access Notifications',
+    label: 'Access Notifications',
     shortLabel: 'Notifications',
     description: 'Floating course-access social-proof notifications, recipient names, interval, and live preview',
+  },
+  {
+    id: 'media-library',
+    label: 'Media Library',
+    shortLabel: 'Library',
+    description: 'Upload, preview, crop, filter, replace, and organize Cloudinary images and videos',
   },
   {
     id: 'cloudinary-settings',
@@ -581,15 +569,15 @@ export function getDedicatedNavTabForSection(
       return 'hero-section';
     case 'the-problem':
     case 'ai-discovery-showcase':
-      return 'discovery-showcase';
+      return 'problem-section';
     case 'membership-introduction':
     case 'resource-showcase':
     case 'inside-telegram-membership':
-      return 'membership-showcase';
+      return 'solution-section';
     case 'testimonials-and-proof':
       return 'testimonials-and-proof';
     default:
-      return 'landing-page-manager';
+      return 'overview';
   }
 }
 
@@ -1021,9 +1009,113 @@ export function computeAdminOverviewMetrics(
   };
 }
 
+export interface CloudinaryCropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+const CLOUDINARY_CROP_SEGMENT_RE = /^c_crop,x_(\d+),y_(\d+),w_(\d+),h_(\d+)\//;
+const CLOUDINARY_AUTO_OPT_SEGMENT_RE = /^(?:f_auto|so_\d+)[^/]*\//;
+
+/**
+ * Extracts explicit pixel crop coordinates from a Cloudinary URL if present.
+ */
+export function parseCloudinaryCropFromUrl(
+  secureUrl: string
+): CloudinaryCropRect | null {
+  if (!secureUrl || typeof secureUrl !== 'string') return null;
+  const trimmed = secureUrl.trim();
+  const uploadIdx = trimmed.indexOf('/upload/');
+  if (!trimmed.includes('res.cloudinary.com') || uploadIdx === -1) {
+    return null;
+  }
+  const rest = trimmed.slice(uploadIdx + '/upload/'.length);
+  const match = rest.match(CLOUDINARY_CROP_SEGMENT_RE);
+  if (!match) return null;
+  const x = Number(match[1]);
+  const y = Number(match[2]);
+  const width = Number(match[3]);
+  const height = Number(match[4]);
+  if (
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return null;
+  }
+  return { x, y, width, height };
+}
+
+/**
+ * Removes any Cloudinary c_crop,.../ and auto-optimization transform segments
+ * so crop editors can display and re-crop from the full original asset.
+ */
+export function stripCloudinaryCropFromUrl(secureUrl: string): string {
+  if (!secureUrl || typeof secureUrl !== 'string') return '';
+  const trimmed = secureUrl.trim();
+  if (!trimmed.startsWith('https://')) return '';
+  const uploadIdx = trimmed.indexOf('/upload/');
+  if (!trimmed.includes('res.cloudinary.com') || uploadIdx === -1) {
+    return trimmed;
+  }
+
+  const prefix = trimmed.slice(0, uploadIdx + '/upload/'.length);
+  let rest = trimmed.slice(uploadIdx + '/upload/'.length);
+
+  for (let i = 0; i < 3; i += 1) {
+    if (CLOUDINARY_CROP_SEGMENT_RE.test(rest)) {
+      rest = rest.replace(CLOUDINARY_CROP_SEGMENT_RE, '');
+    } else if (CLOUDINARY_AUTO_OPT_SEGMENT_RE.test(rest)) {
+      rest = rest.replace(CLOUDINARY_AUTO_OPT_SEGMENT_RE, '');
+    } else {
+      break;
+    }
+  }
+
+  return `${prefix}${rest}`;
+}
+
+/**
+ * Applies (or clears when crop is null) an explicit pixel c_crop transformation
+ * on a Cloudinary URL while preserving the original asset path.
+ */
+export function applyCloudinaryCropToUrl(
+  secureUrl: string,
+  crop: CloudinaryCropRect | null
+): string {
+  const baseOriginal = stripCloudinaryCropFromUrl(secureUrl);
+  if (!baseOriginal) return '';
+  if (
+    !crop ||
+    !Number.isFinite(crop.width) ||
+    !Number.isFinite(crop.height) ||
+    crop.width <= 0 ||
+    crop.height <= 0
+  ) {
+    return baseOriginal;
+  }
+  const uploadIdx = baseOriginal.indexOf('/upload/');
+  if (!baseOriginal.includes('res.cloudinary.com') || uploadIdx === -1) {
+    return baseOriginal;
+  }
+
+  const safeX = Math.max(0, Math.round(crop.x));
+  const safeY = Math.max(0, Math.round(crop.y));
+  const safeW = Math.max(1, Math.round(crop.width));
+  const safeH = Math.max(1, Math.round(crop.height));
+
+  const prefix = baseOriginal.slice(0, uploadIdx + '/upload/'.length);
+  const rest = baseOriginal.slice(uploadIdx + '/upload/'.length);
+  return `${prefix}c_crop,x_${safeX},y_${safeY},w_${safeW},h_${safeH}/${rest}`;
+}
+
 /**
  * Validates that a URL is a safe HTTPS URL and inserts Cloudinary delivery optimizations
  * (f_auto,q_auto, and vc_auto for videos) when served from res.cloudinary.com.
+ * Preserves any leading c_crop,.../ transform as the first step in a chained transformation.
  */
 export function getOptimizedCloudinaryUrl(
   secureUrl: string,
@@ -1054,9 +1146,23 @@ export function getOptimizedCloudinaryUrl(
       transforms.push(`w_${options.width}`, 'c_limit');
     }
     const transformSegment = transforms.join(',');
-    // Avoid duplicating f_auto if already present
-    if (!trimmed.includes('/upload/f_auto')) {
-      return trimmed.replace('/upload/', `/upload/${transformSegment}/`);
+
+    const uploadIdx = trimmed.indexOf('/upload/');
+    const prefix = trimmed.slice(0, uploadIdx + '/upload/'.length);
+    const rest = trimmed.slice(uploadIdx + '/upload/'.length);
+
+    const cropMatch = rest.match(CLOUDINARY_CROP_SEGMENT_RE);
+    if (cropMatch) {
+      const cropSegment = cropMatch[0];
+      const afterCrop = rest.slice(cropSegment.length);
+      if (afterCrop.startsWith('f_auto')) {
+        return trimmed;
+      }
+      return `${prefix}${cropSegment}${transformSegment}/${afterCrop}`;
+    }
+
+    if (!rest.startsWith('f_auto')) {
+      return `${prefix}${transformSegment}/${rest}`;
     }
   }
 

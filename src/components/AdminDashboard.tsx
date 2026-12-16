@@ -7,6 +7,7 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -26,10 +27,6 @@ import {
   Search,
   Trash2,
   RefreshCw,
-  Eye,
-  EyeOff,
-  ArrowUp,
-  ArrowDown,
   CheckCircle2,
   AlertCircle,
   ExternalLink,
@@ -41,17 +38,16 @@ import {
   Image as ImageIcon,
   BarChart3,
   Layers,
-  Smartphone,
   ShieldCheck,
   Sparkles,
   Plus,
-  CheckSquare,
   HardDrive,
   FileVideo,
   ArrowRight,
   Clock,
   Bell,
   FileText,
+  Crop,
 } from 'lucide-react';
 import {
   auth,
@@ -84,19 +80,11 @@ import {
   computeAdminOverviewMetrics,
   mergeCanonicalAndDynamicSlots,
   buildDynamicSlotDefinition,
-  planBatchSlotAssignments,
 } from '../utils/mediaLibrary';
-import {
-  CANONICAL_WEBSITE_MEDIA_SLOTS,
-  WebsiteMediaSlotSpec,
-  isAssetReferencedElsewhere,
-  toSectionSlotDefinition,
-} from '../utils/websiteMediaManager';
 import {
   DEFAULT_HERO_OFFER_CONFIG,
   HERO_OFFER_STORAGE_KEY,
   HeroOfferConfig,
-  HeroExpiryBehavior,
   validateHeroOfferConfig,
   isGenuineCountdownConfigured,
 } from '../utils/heroOffer';
@@ -121,10 +109,13 @@ import {
 } from '../utils/landingCopy';
 import { formatNairaPrice } from '../data/landingContent';
 import { Button } from './Button';
-import { WebsiteMediaManager } from './WebsiteMediaManager';
 import { AdminOfferManagement } from './AdminOfferManagement';
 import { CourseNotificationsAdminPanel } from './CourseNotificationsAdminPanel';
-import { LandingCopyAdminPanel } from './LandingCopyAdminPanel';
+import {
+  UnifiedEditorSectionTab,
+  UnifiedSectionEditor,
+} from './UnifiedSectionEditor';
+import { ImageCropModal } from './ImageCropModal';
 
 export interface AdminDashboardProps {
   onNavigatePublic: () => void;
@@ -165,18 +156,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   );
 
-  // 8-Section Navigation State
+  // Reconstructed Website Section & Admin Navigation State
   const [activeNav, setActiveNav] = useState<AdminNavSectionId>('overview');
-
-  // Landing Page Manager filter state
-  const [managerFilter, setManagerFilter] = useState<
-    'all' | 'needs-media' | 'completed'
-  >('all');
-
-  // Membership Showcase sub-view filter
-  const [membershipSubTab, setMembershipSubTab] = useState<
-    'all' | 'mockup' | 'resources' | 'gallery'
-  >('all');
 
   // Firestore + Local synced collections
   const [assets, setAssets] = useState<MediaAssetRecord[]>(() => {
@@ -277,21 +258,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [targetSlotIdForAssetModal, setTargetSlotIdForAssetModal] =
     useState<string>(LANDING_PAGE_MEDIA_SLOTS[0].slotId);
 
-  // Multi-asset batch assignment modal for galleries and carousels
-  const [batchModalConfig, setBatchModalConfig] = useState<{
-    title: string;
-    subtitle: string;
-    targetSlots: SectionSlotDefinition[];
-    dynamicGroupIfOverflow?:
-      | 'mockup-carousel'
-      | 'inside-gallery'
-      | 'proof-feedback'
-      | 'proof-creation'
-      | 'proof-screenshot';
-  } | null>(null);
-  const [batchSelectedAssetIds, setBatchSelectedAssetIds] = useState<string[]>(
-    []
-  );
+  // Image Crop Modal target (either a page slot or a library asset)
+  const [cropTarget, setCropTarget] = useState<
+    | {
+        kind: 'slot';
+        slotDef: SectionSlotDefinition;
+        title: string;
+        imageUrl: string;
+        defaultAspect?: '16:9' | '4:3' | '1:1' | '9:16';
+      }
+    | {
+        kind: 'asset';
+        asset: MediaAssetRecord;
+        title: string;
+        imageUrl: string;
+      }
+    | null
+  >(null);
 
   const [replacingAsset, setReplacingAsset] =
     useState<MediaAssetRecord | null>(null);
@@ -1078,77 +1061,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   };
 
-  // Batch assign multiple assets to a gallery or carousel section
-  const handleConfirmBatchAssignment = async () => {
-    if (!batchModalConfig || batchSelectedAssetIds.length === 0) return;
-
-    const selectedAssets = batchSelectedAssetIds
-      .map((id) => assets.find((a) => a.id === id))
-      .filter((a): a is MediaAssetRecord => Boolean(a));
-
-    const plannedPairs = planBatchSlotAssignments(
-      batchModalConfig.targetSlots,
-      selectedAssets,
-      assignments,
-      batchModalConfig.dynamicGroupIfOverflow
-    );
-
-    const nowMs = Date.now();
-    const updatedMap = { ...assignments };
-
-    for (const pair of plannedPairs) {
-      const existing = updatedMap[pair.slotDef.slotId];
-      updatedMap[pair.slotDef.slotId] = {
-        slotId: pair.slotDef.slotId,
-        sectionId: pair.slotDef.sectionId,
-        sectionName: pair.slotDef.sectionName.slice(0, 120),
-        slotLabel: pair.slotDef.slotLabel.slice(0, 160),
-        expectedType: pair.slotDef.expectedType,
-        recommendedCategory: pair.slotDef.recommendedCategory,
-        assignedAssetId: pair.asset.id.slice(0, 128),
-        publicId: pair.asset.publicId.slice(0, 300),
-        secureUrl: pair.asset.secureUrl.slice(0, 1000),
-        posterUrl: existing?.posterUrl || '',
-        resourceType: pair.asset.resourceType,
-        assetTitle: pair.asset.title.slice(0, 160),
-        visible: existing ? existing.visible : true,
-        displayOrder: existing
-          ? existing.displayOrder
-          : pair.slotDef.defaultOrder,
-        updatedByUid: user?.uid || 'local_admin',
-        createdAt: existing?.createdAt || nowMs,
-        updatedAt: nowMs,
-      };
-    }
-
-    persistLocalAssignments(updatedMap);
-
-    if (user && isAuthorizedCloudAdmin) {
-      try {
-        for (const { slotDef } of plannedPairs) {
-          const rec = updatedMap[slotDef.slotId];
-          if (rec) {
-            await upsertSectionAssignmentInFirestore(rec, user.uid, 'full');
-          }
-        }
-      } catch (error) {
-        handleFirestoreError(
-          error,
-          OperationType.WRITE,
-          'sectionAssignments/batch'
-        );
-      }
-    }
-
-    setBatchModalConfig(null);
-    setBatchSelectedAssetIds([]);
-    setUploadStatusMsg({
-      type: 'success',
-      text: `Assigned ${plannedPairs.length} asset(s) across ${batchModalConfig.title}.`,
-    });
-  };
-
-  // Add an extra dynamic slot to a carousel or gallery section and open the asset picker
+  // Add an extra dynamic slot inline inside a section editor
   const handleAddDynamicSlot = (
     group:
       | 'mockup-carousel'
@@ -1184,8 +1097,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       [newSlot.slotId]: initialAssignment,
     });
 
-    setAssignModalSlot(newSlot);
-    setSelectedAssetIdInModal('');
+    setUploadStatusMsg({
+      type: 'success',
+      text: `Added "${newSlot.slotLabel}". Upload or choose media directly on the new card below.`,
+    });
   };
 
   // Toggle visibility or change displayOrder on a slot
@@ -1910,82 +1825,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   // =========================================================================
-  // WEBSITE MEDIA MANAGER HANDLERS (Atomic Cloudinary Upload & Slot Isolation)
+  // UNIFIED SECTION EDITOR HANDLERS (Media + Captions + Crop + Ordering)
   // =========================================================================
-  const handleWebsiteMediaAssignExisting = async (
-    slotSpec: WebsiteMediaSlotSpec,
-    asset: MediaAssetRecord,
-    options: {
-      altText: string;
-      focalPosition: MediaFocalPosition;
-      objectFit: MediaObjectFit;
-      visible: boolean;
-    }
-  ): Promise<{ ok: boolean; error?: string }> => {
-    const slotDef = toSectionSlotDefinition(slotSpec);
-    const existing = assignments[slotDef.slotId];
-    const nowMs = Date.now();
-    const cleanAlt = options.altText.trim().slice(0, 300);
-
-    const localRecord: SectionAssignmentRecord = {
-      slotId: slotDef.slotId,
-      sectionId: slotDef.sectionId,
-      sectionName: slotDef.sectionName.slice(0, 120),
-      slotLabel: slotDef.slotLabel.slice(0, 160),
-      expectedType: slotDef.expectedType,
-      recommendedCategory: slotDef.recommendedCategory,
-      assignedAssetId: asset.id.slice(0, 128),
-      publicId: asset.publicId.slice(0, 300),
-      secureUrl: sanitizeHttpsUrl(asset.secureUrl),
-      posterUrl: sanitizeHttpsUrl(existing?.posterUrl),
-      resourceType: asset.resourceType,
-      assetTitle: asset.title.slice(0, 160),
-      visible: options.visible,
-      displayOrder: sanitizeDisplayOrder(
-        existing ? existing.displayOrder : slotDef.defaultOrder,
-        slotDef.defaultOrder
-      ),
-      focalPosition: sanitizeFocalPosition(options.focalPosition),
-      objectFit: sanitizeObjectFit(options.objectFit),
-      altText: cleanAlt,
-      updatedByUid: user?.uid || 'local_admin',
-      createdAt: existing?.createdAt || nowMs,
-      updatedAt: nowMs,
-    };
-
-    if (user && isAuthorizedCloudAdmin) {
-      try {
-        await upsertSectionAssignmentInFirestore(localRecord, user.uid, 'full');
-      } catch (error) {
-        return {
-          ok: false,
-          error:
-            error instanceof Error
-              ? `Database save failed: ${error.message}`
-              : 'Database save failed. Existing website visual was preserved.',
-        };
-      }
-    }
-
-    persistLocalAssignments({
-      ...assignments,
-      [slotDef.slotId]: localRecord,
-    });
-
-    return { ok: true };
-  };
-
-  const handleWebsiteMediaUploadAndReplace = async (
-    slotSpec: WebsiteMediaSlotSpec,
+  const handleUnifiedUploadFileToSlot = async (
+    slotDef: SectionSlotDefinition,
     file: File,
-    options: {
-      altText: string;
-      focalPosition: MediaFocalPosition;
-      objectFit: MediaObjectFit;
-      visible: boolean;
-      onProgress: (percent: number) => void;
-    }
-  ): Promise<{ ok: boolean; error?: string; assetTitle?: string }> => {
+    onProgress: (percent: number) => void
+  ): Promise<{ ok: boolean; error?: string }> => {
     const isVideo =
       file.type.startsWith('video/') ||
       /\.(mp4|mov|webm|mkv|avi|m4v|3gp|ogv)$/i.test(file.name);
@@ -2002,20 +1848,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         cloudinaryStatus,
         publicCloudNameOverride,
         unsignedPresetOverride,
-        onProgress: options.onProgress,
+        onProgress,
       });
 
-      options.onProgress(95);
+      onProgress(95);
 
       const nowMs = Date.now();
-      const cleanTitle = (
-        file.name.replace(/\.[^/.]+$/, '').trim() || slotSpec.slotName
+      const existing = assignments[slotDef.slotId];
+      const derivedFileTitle = (
+        file.name.replace(/\.[^/.]+$/, '').trim() || slotDef.slotLabel
       ).slice(0, 160);
-      const cleanAlt = (
-        options.altText.trim() ||
-        cleanTitle ||
-        slotSpec.defaultAltText
-      ).slice(0, 300);
+      const preservedDynamicTitle =
+        slotDef.isDynamic && existing?.assetTitle?.trim()
+          ? existing.assetTitle.trim().slice(0, 160)
+          : derivedFileTitle;
+      const cleanAlt = (existing?.altText?.trim() || slotDef.slotLabel).slice(
+        0,
+        300
+      );
 
       const newId = `asset_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
       const safeSecureUrl = sanitizeHttpsUrl(cloudinaryResponse.secure_url);
@@ -2023,12 +1873,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         return {
           ok: false,
           error:
-            'Upload completed but returned an invalid media URL. Existing website visual was preserved.',
+            'Upload completed but returned an invalid media URL. Existing visual was preserved.',
         };
       }
       const safeResourceType: 'image' | 'video' =
         cloudinaryResponse.resource_type === 'video' ? 'video' : 'image';
-      const safeCategory = sanitizeMediaCategory(slotSpec.recommendedCategory);
+      const safeCategory = sanitizeMediaCategory(slotDef.recommendedCategory);
       const safeWidth = Number.isFinite(cloudinaryResponse.width)
         ? Math.min(20000, Math.max(0, Math.round(cloudinaryResponse.width || 0)))
         : 0;
@@ -2044,9 +1894,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         publicId: (cloudinaryResponse.public_id || newId).slice(0, 300),
         secureUrl: safeSecureUrl,
         resourceType: safeResourceType,
-        format: (cloudinaryResponse.format || 'file').trim().slice(0, 24) || 'file',
+        format:
+          (cloudinaryResponse.format || 'file').trim().slice(0, 24) || 'file',
         category: safeCategory,
-        title: cleanTitle,
+        title: derivedFileTitle,
         altText: cleanAlt,
         width: safeWidth,
         height: safeHeight,
@@ -2054,6 +1905,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         uploadedByUid: user?.uid || 'local_admin',
         isPublic: true,
         createdAt: nowMs,
+        updatedAt: nowMs,
+      };
+
+      const slotRecord: SectionAssignmentRecord = {
+        slotId: slotDef.slotId,
+        sectionId: slotDef.sectionId,
+        sectionName: slotDef.sectionName.slice(0, 120),
+        slotLabel: slotDef.slotLabel.slice(0, 160),
+        expectedType: slotDef.expectedType,
+        recommendedCategory: safeCategory,
+        assignedAssetId: newAsset.id.slice(0, 128),
+        publicId: newAsset.publicId.slice(0, 300),
+        secureUrl: safeSecureUrl,
+        posterUrl: sanitizeHttpsUrl(existing?.posterUrl),
+        resourceType: safeResourceType,
+        assetTitle: preservedDynamicTitle,
+        visible: existing ? existing.visible : true,
+        displayOrder: sanitizeDisplayOrder(
+          existing ? existing.displayOrder : slotDef.defaultOrder,
+          slotDef.defaultOrder
+        ),
+        focalPosition: sanitizeFocalPosition(existing?.focalPosition),
+        objectFit: sanitizeObjectFit(existing?.objectFit),
+        altText: cleanAlt,
+        updatedByUid: user?.uid || 'local_admin',
+        createdAt: existing?.createdAt || nowMs,
         updatedAt: nowMs,
       };
 
@@ -2076,58 +1953,64 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-      }
 
-      const assignRes = await handleWebsiteMediaAssignExisting(
-        slotSpec,
-        newAsset,
-        {
-          altText: cleanAlt,
-          focalPosition: options.focalPosition,
-          objectFit: options.objectFit,
-          visible: options.visible,
-        }
-      );
-
-      if (!assignRes.ok) {
-        return { ok: false, error: assignRes.error };
+        await upsertSectionAssignmentInFirestore(slotRecord, user.uid, 'full');
       }
 
       persistLocalAssets([newAsset, ...assets]);
-      options.onProgress(100);
-      return { ok: true, assetTitle: cleanTitle };
+      persistLocalAssignments({
+        ...assignments,
+        [slotDef.slotId]: slotRecord,
+      });
+
+      onProgress(100);
+      setUploadStatusMsg({
+        type: 'success',
+        text: `Updated "${slotDef.slotLabel}" with "${derivedFileTitle}".`,
+      });
+      return { ok: true };
     } catch (err) {
       return {
         ok: false,
         error:
           err instanceof Error
             ? err.message
-            : 'Upload failed. Existing website visual was preserved.',
+            : 'Upload failed. Existing visual was preserved.',
       };
     }
   };
 
-  const handleWebsiteMediaSavePresentation = async (
-    slotSpec: WebsiteMediaSlotSpec,
-    settings: {
-      focalPosition: MediaFocalPosition;
-      objectFit: MediaObjectFit;
-      altText: string;
-      visible: boolean;
+  const handleUnifiedUpdateSlotPresentation = async (
+    slotDef: SectionSlotDefinition,
+    updates: {
+      focalPosition?: MediaFocalPosition;
+      objectFit?: MediaObjectFit;
+      assetTitle?: string;
+      altText?: string;
     }
   ): Promise<{ ok: boolean; error?: string }> => {
-    const slotDef = toSectionSlotDefinition(slotSpec);
     const existing = assignments[slotDef.slotId];
     const nowMs = Date.now();
-    const cleanAlt = settings.altText.trim().slice(0, 300);
 
     const updatedRecord: SectionAssignmentRecord = existing
       ? {
           ...existing,
-          focalPosition: sanitizeFocalPosition(settings.focalPosition),
-          objectFit: sanitizeObjectFit(settings.objectFit),
-          altText: cleanAlt,
-          visible: settings.visible,
+          focalPosition:
+            updates.focalPosition !== undefined
+              ? sanitizeFocalPosition(updates.focalPosition)
+              : existing.focalPosition,
+          objectFit:
+            updates.objectFit !== undefined
+              ? sanitizeObjectFit(updates.objectFit)
+              : existing.objectFit,
+          assetTitle:
+            updates.assetTitle !== undefined
+              ? updates.assetTitle.trim().slice(0, 160)
+              : existing.assetTitle,
+          altText:
+            updates.altText !== undefined
+              ? updates.altText.trim().slice(0, 300)
+              : existing.altText,
           updatedAt: nowMs,
         }
       : {
@@ -2142,12 +2025,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           secureUrl: '',
           posterUrl: '',
           resourceType: 'none',
-          assetTitle: '',
-          visible: settings.visible,
+          assetTitle:
+            updates.assetTitle !== undefined
+              ? updates.assetTitle.trim().slice(0, 160)
+              : '',
+          visible: true,
           displayOrder: slotDef.defaultOrder,
-          focalPosition: sanitizeFocalPosition(settings.focalPosition),
-          objectFit: sanitizeObjectFit(settings.objectFit),
-          altText: cleanAlt,
+          focalPosition: sanitizeFocalPosition(updates.focalPosition),
+          objectFit: sanitizeObjectFit(updates.objectFit),
+          altText:
+            updates.altText !== undefined
+              ? updates.altText.trim().slice(0, 300)
+              : '',
           updatedByUid: user?.uid || 'local_admin',
           createdAt: nowMs,
           updatedAt: nowMs,
@@ -2158,7 +2047,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         await upsertSectionAssignmentInFirestore(
           updatedRecord,
           user.uid,
-          'presentation'
+          updates.assetTitle !== undefined ? 'full' : 'presentation'
         );
       } catch (error) {
         return {
@@ -2166,7 +2055,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           error:
             error instanceof Error
               ? error.message
-              : 'Could not save presentation settings.',
+              : 'Could not save card presentation settings.',
         };
       }
     }
@@ -2179,105 +2068,305 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return { ok: true };
   };
 
-  const handleWebsiteMediaRestoreDefault = async (
-    slotSpec: WebsiteMediaSlotSpec,
-    deleteUnusedRemoteAsset: boolean
-  ): Promise<{ ok: boolean; error?: string }> => {
-    const slotDef = toSectionSlotDefinition(slotSpec);
-    const existing = assignments[slotDef.slotId];
-    const nowMs = Date.now();
-    const prevAssetId = existing?.assignedAssetId || '';
-    const prevAsset = prevAssetId
-      ? assets.find((a) => a.id === prevAssetId) || null
-      : null;
+  const handleMoveSlotOrder = async (
+    slotDef: SectionSlotDefinition,
+    orderedSlots: SectionSlotDefinition[],
+    direction: 'up' | 'down'
+  ) => {
+    const currentIdx = orderedSlots.findIndex((s) => s.slotId === slotDef.slotId);
+    if (currentIdx === -1) return;
+    const swapIdx = direction === 'up' ? currentIdx - 1 : currentIdx + 1;
+    if (swapIdx < 0 || swapIdx >= orderedSlots.length) return;
 
-    const resetRecord: SectionAssignmentRecord = {
-      slotId: slotDef.slotId,
-      sectionId: slotDef.sectionId,
-      sectionName: slotDef.sectionName.slice(0, 120),
-      slotLabel: slotDef.slotLabel.slice(0, 160),
-      expectedType: slotDef.expectedType,
-      recommendedCategory: slotDef.recommendedCategory,
-      assignedAssetId: '',
-      publicId: '',
-      secureUrl: '',
-      posterUrl: '',
-      resourceType: 'none',
-      assetTitle: '',
-      visible: true,
-      displayOrder: sanitizeDisplayOrder(
-        existing ? existing.displayOrder : slotDef.defaultOrder,
-        slotDef.defaultOrder
-      ),
-      focalPosition: sanitizeFocalPosition(slotSpec.defaultFocalPosition),
-      objectFit: sanitizeObjectFit(slotSpec.defaultObjectFit),
-      altText: slotSpec.defaultAltText.slice(0, 300),
-      updatedByUid: user?.uid || 'local_admin',
-      createdAt: existing?.createdAt || nowMs,
-      updatedAt: nowMs,
-    };
+    const reordered = [...orderedSlots];
+    const [moved] = reordered.splice(currentIdx, 1);
+    reordered.splice(swapIdx, 0, moved);
+
+    const nowMs = Date.now();
+    const nextMap: Record<string, SectionAssignmentRecord> = { ...assignments };
+    const touchedRecords: SectionAssignmentRecord[] = [];
+
+    reordered.forEach((slot, idx) => {
+      const newOrder = idx + 1;
+      const existing = nextMap[slot.slotId];
+      if (existing) {
+        if (existing.displayOrder !== newOrder) {
+          const updated: SectionAssignmentRecord = {
+            ...existing,
+            displayOrder: newOrder,
+            updatedAt: nowMs,
+          };
+          nextMap[slot.slotId] = updated;
+          touchedRecords.push(updated);
+        }
+      } else if (newOrder !== slot.defaultOrder) {
+        const created: SectionAssignmentRecord = {
+          slotId: slot.slotId,
+          sectionId: slot.sectionId,
+          sectionName: slot.sectionName.slice(0, 120),
+          slotLabel: slot.slotLabel.slice(0, 160),
+          expectedType: slot.expectedType,
+          recommendedCategory: slot.recommendedCategory,
+          assignedAssetId: '',
+          publicId: '',
+          secureUrl: '',
+          posterUrl: '',
+          resourceType: 'none',
+          assetTitle: '',
+          visible: true,
+          displayOrder: newOrder,
+          updatedByUid: user?.uid || 'local_admin',
+          createdAt: nowMs,
+          updatedAt: nowMs,
+        };
+        nextMap[slot.slotId] = created;
+        touchedRecords.push(created);
+      }
+    });
+
+    persistLocalAssignments(nextMap);
+
+    if (user && isAuthorizedCloudAdmin) {
+      for (const rec of touchedRecords) {
+        try {
+          await upsertSectionAssignmentInFirestore(
+            rec,
+            user.uid,
+            'presentation'
+          );
+        } catch (error) {
+          handleFirestoreError(
+            error,
+            OperationType.UPDATE,
+            `sectionAssignments/${rec.slotId}`
+          );
+        }
+      }
+    }
+  };
+
+  const handleUnifiedClearSlot = async (slotDef: SectionSlotDefinition) => {
+    if (slotDef.isDynamic) {
+      const nextAssignments = { ...assignments };
+      delete nextAssignments[slotDef.slotId];
+      persistLocalAssignments(nextAssignments);
+
+      if (user && isAuthorizedCloudAdmin) {
+        try {
+          await deleteDoc(doc(db, 'sectionAssignments', slotDef.slotId));
+        } catch (error) {
+          handleFirestoreError(
+            error,
+            OperationType.DELETE,
+            `sectionAssignments/${slotDef.slotId}`
+          );
+        }
+      }
+
+      setUploadStatusMsg({
+        type: 'info',
+        text: `Removed extra slot "${slotDef.slotLabel}".`,
+      });
+      return;
+    }
+
+    await assignAssetToSlot(slotDef, null);
+  };
+
+  const handleApplyCloudinaryCropForTarget = async (
+    nextCroppedUrl: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!cropTarget) return { ok: false, error: 'No crop target selected.' };
+    const safeUrl = sanitizeHttpsUrl(nextCroppedUrl);
+    if (!safeUrl) {
+      return {
+        ok: false,
+        error: 'Cropped URL must be a valid HTTPS Cloudinary link.',
+      };
+    }
+
+    const nowMs = Date.now();
+
+    if (cropTarget.kind === 'slot') {
+      const slotDef = cropTarget.slotDef;
+      const existing = assignments[slotDef.slotId];
+      const updatedRecord: SectionAssignmentRecord = {
+        slotId: slotDef.slotId,
+        sectionId: slotDef.sectionId,
+        sectionName: slotDef.sectionName.slice(0, 120),
+        slotLabel: slotDef.slotLabel.slice(0, 160),
+        expectedType: slotDef.expectedType,
+        recommendedCategory: slotDef.recommendedCategory,
+        assignedAssetId:
+          existing?.assignedAssetId ||
+          `crop_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+        publicId: existing?.publicId || slotDef.slotId,
+        secureUrl: safeUrl,
+        posterUrl: sanitizeHttpsUrl(existing?.posterUrl),
+        resourceType: 'image',
+        assetTitle: existing?.assetTitle || cropTarget.title.slice(0, 160),
+        visible: existing ? existing.visible : true,
+        displayOrder: sanitizeDisplayOrder(
+          existing ? existing.displayOrder : slotDef.defaultOrder,
+          slotDef.defaultOrder
+        ),
+        focalPosition: sanitizeFocalPosition(existing?.focalPosition),
+        objectFit: sanitizeObjectFit(existing?.objectFit),
+        altText: (existing?.altText || '').slice(0, 300),
+        updatedByUid: user?.uid || 'local_admin',
+        createdAt: existing?.createdAt || nowMs,
+        updatedAt: nowMs,
+      };
+
+      if (user && isAuthorizedCloudAdmin) {
+        try {
+          await upsertSectionAssignmentInFirestore(
+            updatedRecord,
+            user.uid,
+            'full'
+          );
+        } catch (error) {
+          return {
+            ok: false,
+            error:
+              error instanceof Error
+                ? error.message
+                : 'Failed to save cropped image to Firestore.',
+          };
+        }
+      }
+
+      persistLocalAssignments({
+        ...assignments,
+        [slotDef.slotId]: updatedRecord,
+      });
+      setCropTarget(null);
+      setUploadStatusMsg({
+        type: 'success',
+        text: `Saved cropped image for "${slotDef.slotLabel}".`,
+      });
+      return { ok: true };
+    }
+
+    // Crop target is a Media Library asset
+    const targetAsset = cropTarget.asset;
+    const updatedAssets = assets.map((item) =>
+      item.id === targetAsset.id
+        ? { ...item, secureUrl: safeUrl, updatedAt: nowMs }
+        : item
+    );
+    const updatedAssignments = { ...assignments };
+    Object.values(updatedAssignments).forEach((rec) => {
+      if (rec.assignedAssetId === targetAsset.id) {
+        updatedAssignments[rec.slotId] = {
+          ...rec,
+          secureUrl: safeUrl,
+          updatedAt: nowMs,
+        };
+      }
+    });
 
     if (user && isAuthorizedCloudAdmin) {
       try {
-        await upsertSectionAssignmentInFirestore(resetRecord, user.uid, 'full');
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'mediaAssets', targetAsset.id), {
+          publicId: targetAsset.publicId,
+          secureUrl: safeUrl,
+          resourceType: targetAsset.resourceType,
+          format: targetAsset.format,
+          width: targetAsset.width,
+          height: targetAsset.height,
+          bytes: targetAsset.bytes,
+          title: targetAsset.title,
+          altText: targetAsset.altText,
+          category: targetAsset.category,
+          updatedAt: serverTimestamp(),
+        });
+
+        Object.values(updatedAssignments).forEach((rec) => {
+          if (rec.assignedAssetId === targetAsset.id) {
+            batch.update(doc(db, 'sectionAssignments', rec.slotId), {
+              assignedAssetId: targetAsset.id,
+              publicId: targetAsset.publicId,
+              secureUrl: safeUrl,
+              posterUrl: rec.posterUrl || '',
+              resourceType: 'image',
+              assetTitle: rec.assetTitle || targetAsset.title,
+              visible: rec.visible,
+              displayOrder: rec.displayOrder,
+              updatedByUid: user.uid,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        });
+        await batch.commit();
       } catch (error) {
         return {
           ok: false,
           error:
             error instanceof Error
               ? error.message
-              : 'Could not restore slot default in database.',
+              : 'Failed to save cropped asset to Firestore.',
         };
       }
     }
 
-    const nextAssignments = {
-      ...assignments,
-      [slotDef.slotId]: resetRecord,
-    };
-    persistLocalAssignments(nextAssignments);
-
-    // Only delete from Cloudinary if explicitly requested AND confirmed unreferenced elsewhere
-    if (
-      deleteUnusedRemoteAsset &&
-      prevAsset &&
-      !isAssetReferencedElsewhere(prevAsset.id, slotDef.slotId, assignments)
-    ) {
-      persistLocalAssets(assets.filter((item) => item.id !== prevAsset.id));
-      try {
-        const idToken = user
-          ? await user.getIdToken().catch(() => '')
-          : '';
-        const destroyHeaders: Record<string, string> = {
-          'Content-Type': 'application/json',
-          'X-Admin-Workspace': 'active',
-        };
-        if (idToken) {
-          destroyHeaders['X-Firebase-Token'] = idToken;
-        }
-        await fetch('/api/cloudinary/destroy', {
-          method: 'POST',
-          headers: destroyHeaders,
-          body: JSON.stringify({
-            publicId: prevAsset.publicId,
-            resourceType: prevAsset.resourceType,
-          }),
-        }).catch(() => {});
-      } catch {
-        // ignore remote destroy errors
-      }
-      if (user && isAuthorizedCloudAdmin) {
-        try {
-          const batch = writeBatch(db);
-          batch.delete(doc(db, 'mediaAssets', prevAsset.id));
-          await batch.commit();
-        } catch {
-          // non-blocking cleanup failure
-        }
-      }
-    }
-
+    persistLocalAssets(updatedAssets);
+    persistLocalAssignments(updatedAssignments);
+    setCropTarget(null);
+    setUploadStatusMsg({
+      type: 'success',
+      text: `Saved cropped image for "${targetAsset.title}".`,
+    });
     return { ok: true };
+  };
+
+  const handleUploadCroppedFileForTarget = async (
+    croppedFile: File
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!cropTarget) return { ok: false, error: 'No crop target selected.' };
+
+    if (cropTarget.kind === 'slot') {
+      const res = await handleUnifiedUploadFileToSlot(
+        cropTarget.slotDef,
+        croppedFile,
+        () => {}
+      );
+      if (res.ok) {
+        setCropTarget(null);
+      }
+      return res;
+    }
+
+    try {
+      const idToken = user ? await user.getIdToken().catch(() => '') : '';
+      const cloudinaryResponse = await uploadMediaToCloudinary({
+        file: croppedFile,
+        resourceType: 'image',
+        folder: 'weekly_ai_tools',
+        idToken,
+        cloudinaryStatus,
+        publicCloudNameOverride,
+        unsignedPresetOverride,
+        onProgress: () => {},
+      });
+
+      await saveUploadedAssetRecord(cloudinaryResponse, {
+        title: cropTarget.asset.title,
+        altText: cropTarget.asset.altText,
+        category: cropTarget.asset.category,
+        replaceExistingAsset: cropTarget.asset,
+      });
+
+      setCropTarget(null);
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          err instanceof Error ? err.message : 'Cropped upload failed.',
+      };
+    }
   };
 
   // Filtered assets for Media Library view
@@ -2294,246 +2383,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       asset.category.toLowerCase().includes(q);
     return matchesCategory && matchesType && matchesSearch;
   });
-
-  // Reusable Slot Control Card component used across Landing Page Manager and dedicated section screens
-  const renderSlotControlCard = (
-    slotDef: SectionSlotDefinition,
-    index: number,
-    totalInGroup: number
-  ) => {
-    const assigned = assignments[slotDef.slotId];
-    const hasAsset = Boolean(
-      assigned && assigned.assignedAssetId && assigned.secureUrl
-    );
-    const isVisible = assigned ? assigned.visible : true;
-    const currentOrder = assigned?.displayOrder ?? slotDef.defaultOrder;
-    const previewThumb =
-      hasAsset && assigned
-        ? assigned.resourceType === 'video'
-          ? getCloudinaryVideoPosterUrl(assigned.secureUrl, { width: 640 }) ||
-            getOptimizedCloudinaryUrl(assigned.secureUrl, {
-              width: 640,
-              quality: 'auto:eco',
-            })
-          : getOptimizedCloudinaryUrl(assigned.secureUrl, { width: 640 })
-        : '';
-    const isPosterImageThumb = Boolean(
-      hasAsset &&
-        assigned?.resourceType === 'video' &&
-        getCloudinaryVideoPosterUrl(assigned.secureUrl, { width: 640 })
-    );
-
-    return (
-      <div
-        key={slotDef.slotId}
-        className="rounded-2xl bg-[#101323] border border-[#F5F6F8]/12 overflow-hidden flex flex-col justify-between"
-      >
-        <div>
-          {/* Visual Media Preview Box */}
-          <div className="relative aspect-video bg-[#0C0E1B] border-b border-[#F5F6F8]/10 flex items-center justify-center overflow-hidden">
-            {hasAsset && assigned ? (
-              assigned.resourceType === 'video' && !isPosterImageThumb ? (
-                <video
-                  src={previewThumb}
-                  className="h-full w-full object-cover"
-                  muted
-                  playsInline
-                  preload="none"
-                />
-              ) : (
-                <img
-                  src={previewThumb}
-                  alt={assigned.assetTitle || slotDef.slotLabel}
-                  referrerPolicy="no-referrer"
-                  loading="lazy"
-                  className="h-full w-full object-cover"
-                />
-              )
-            ) : (
-              <div className="p-4 text-center">
-                <p className="text-xs font-mono-num text-[#C8F542]">
-                  Ratio {slotDef.aspectRatio} · Unassigned Slot
-                </p>
-                <p className="mt-1 text-xs text-[#9BA3B8]">
-                  Phase 1 Placeholder Active on Public Page
-                </p>
-              </div>
-            )}
-
-            <div className="absolute top-3 left-3 flex items-center gap-1.5">
-              <span
-                className={`rounded-md px-2 py-0.5 text-[11px] font-mono-num font-semibold ${
-                  hasAsset
-                    ? isVisible
-                      ? 'bg-[#C8F542] text-[#101323]'
-                      : 'bg-[#161A2E]/90 text-[#9BA3B8] border border-[#F5F6F8]/15'
-                    : 'bg-[#161A2E]/90 text-[#9BA3B8] border border-[#F5F6F8]/15'
-                }`}
-              >
-                {hasAsset
-                  ? isVisible
-                    ? 'Live Media'
-                    : 'Hidden'
-                  : 'Needs Media'}
-              </span>
-            </div>
-
-            <div className="absolute top-3 right-3 rounded-md bg-[#101323]/90 border border-[#F5F6F8]/15 px-2 py-0.5 text-[11px] font-mono-num text-[#F5F6F8]">
-              Order #{currentOrder}
-            </div>
-          </div>
-
-          {/* Slot Metadata */}
-          <div className="p-5">
-            <div className="flex items-center justify-between gap-2 text-xs text-[#9BA3B8]">
-              <span className="font-semibold text-[#8B5CF6]">
-                {slotDef.recommendedCategory}
-              </span>
-              <span className="font-mono-num text-[11px]">
-                Slot: {slotDef.slotId}
-              </span>
-            </div>
-
-            <h4 className="mt-1.5 text-base font-bold text-[#F5F6F8] leading-snug">
-              {slotDef.slotLabel}
-            </h4>
-
-            {hasAsset && assigned ? (
-              <div className="mt-3 rounded-xl bg-[#161A2E] border border-[#C8F542]/30 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#F5F6F8] truncate">
-                    {assigned.assetTitle}
-                  </span>
-                  <span className="text-[11px] font-mono-num text-[#C8F542] uppercase shrink-0">
-                    {assigned.resourceType}
-                  </span>
-                </div>
-                <p className="mt-0.5 text-[11px] font-mono-num text-[#9BA3B8] truncate">
-                  Public ID: {assigned.publicId}
-                </p>
-              </div>
-            ) : (
-              <p className="mt-2 text-xs text-[#9BA3B8] leading-relaxed">
-                Select an uploaded asset from the Media Library or upload a new file directly for this section.
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* Slot Action Controls */}
-        <div className="px-5 py-3.5 bg-[#161A2E]/60 border-t border-[#F5F6F8]/10 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setAssignModalSlot(slotDef);
-                setSelectedAssetIdInModal(assigned?.assignedAssetId || '');
-              }}
-              className="rounded-lg bg-[#C8F542] px-3 py-1.5 text-xs font-semibold text-[#101323] hover:bg-[#d4f862] cursor-pointer"
-            >
-              {hasAsset ? 'Replace Asset' : 'Choose Asset'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setTargetSlotForUpload(slotDef.slotId);
-                setUploadCategory(slotDef.recommendedCategory);
-                setActiveNav('media-library');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="rounded-lg border border-[#F5F6F8]/15 bg-[#101323] px-2.5 py-1.5 text-xs font-semibold text-[#F5F6F8] hover:border-[#C8F542]/40 cursor-pointer"
-            >
-              Upload New
-            </button>
-
-            {hasAsset && assigned && (
-              <>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPreviewAsset({
-                      title: assigned.assetTitle,
-                      secureUrl: assigned.secureUrl,
-                      resourceType:
-                        assigned.resourceType === 'video' ? 'video' : 'image',
-                      publicId: assigned.publicId,
-                    })
-                  }
-                  className="rounded-lg border border-[#F5F6F8]/15 px-2.5 py-1.5 text-xs font-semibold text-[#F5F6F8] hover:bg-[#161A2E] cursor-pointer"
-                >
-                  Preview
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => assignAssetToSlot(slotDef, null)}
-                  className="rounded-lg border border-red-500/30 px-2.5 py-1.5 text-xs font-semibold text-red-300 hover:bg-red-950/30 cursor-pointer"
-                >
-                  Remove
-                </button>
-              </>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              aria-label={
-                isVisible
-                  ? `Hide ${slotDef.slotLabel}`
-                  : `Show ${slotDef.slotLabel}`
-              }
-              onClick={() =>
-                updateSlotVisibilityOrOrder(slotDef, {
-                  visible: !isVisible,
-                })
-              }
-              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium cursor-pointer ${
-                isVisible
-                  ? 'border-[#F5F6F8]/15 text-[#F5F6F8]'
-                  : 'border-[#F5F6F8]/10 text-[#9BA3B8]'
-              }`}
-            >
-              {isVisible ? (
-                <Eye className="w-3.5 h-3.5 text-[#C8F542]" />
-              ) : (
-                <EyeOff className="w-3.5 h-3.5 text-[#9BA3B8]" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              aria-label={`Move ${slotDef.slotLabel} earlier`}
-              disabled={index === 0}
-              onClick={() =>
-                updateSlotVisibilityOrOrder(slotDef, {
-                  displayOrder: Math.max(1, currentOrder - 1),
-                })
-              }
-              className="rounded-lg border border-[#F5F6F8]/15 p-1.5 text-[#9BA3B8] hover:text-[#F5F6F8] disabled:opacity-30 cursor-pointer"
-            >
-              <ArrowUp className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              type="button"
-              aria-label={`Move ${slotDef.slotLabel} later`}
-              disabled={index === totalInGroup - 1}
-              onClick={() =>
-                updateSlotVisibilityOrOrder(slotDef, {
-                  displayOrder: currentOrder + 1,
-                })
-              }
-              className="rounded-lg border border-[#F5F6F8]/15 p-1.5 text-[#9BA3B8] hover:text-[#F5F6F8] disabled:opacity-30 cursor-pointer"
-            >
-              <ArrowDown className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  };
 
   // 1. Loading Auth Gate
   if (!authReady) {
@@ -2731,26 +2580,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     switch (id) {
       case 'overview':
         return <BarChart3 className="w-4 h-4 shrink-0" aria-hidden="true" />;
-      case 'landing-copy':
-        return <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />;
-      case 'website-media':
-        return <ImageIcon className="w-4 h-4 shrink-0" aria-hidden="true" />;
-      case 'media-library':
-        return <FolderOpen className="w-4 h-4 shrink-0" aria-hidden="true" />;
-      case 'landing-page-manager':
-        return <LayoutGrid className="w-4 h-4 shrink-0" aria-hidden="true" />;
       case 'hero-section':
         return <Play className="w-4 h-4 shrink-0" aria-hidden="true" />;
-      case 'discovery-showcase':
+      case 'problem-section':
+        return <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />;
+      case 'solution-section':
         return <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />;
-      case 'membership-showcase':
-        return <Smartphone className="w-4 h-4 shrink-0" aria-hidden="true" />;
       case 'testimonials-and-proof':
         return <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />;
+      case 'pricing-faq-footer':
+        return <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />;
       case 'offer-management':
         return <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />;
       case 'course-notifications':
         return <Bell className="w-4 h-4 shrink-0" aria-hidden="true" />;
+      case 'media-library':
+        return <FolderOpen className="w-4 h-4 shrink-0" aria-hidden="true" />;
       case 'cloudinary-settings':
         return <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />;
     }
@@ -2760,24 +2605,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     switch (id) {
       case 'overview':
         return `${overviewMetrics.assignedSlotsCount}/${overviewMetrics.totalSlotsCount}`;
-      case 'landing-copy': {
-        const edited = Object.keys(landingCopyPayload.overrides).length;
-        return edited > 0
-          ? `${edited} edited`
-          : String(LANDING_COPY_FIELDS.length);
-      }
-      case 'website-media': {
-        const customCount = CANONICAL_WEBSITE_MEDIA_SLOTS.filter(
-          (slot) =>
-            assignments[slot.slotId]?.assignedAssetId &&
-            assignments[slot.slotId]?.secureUrl
-        ).length;
-        return `${customCount}/${CANONICAL_WEBSITE_MEDIA_SLOTS.length}`;
-      }
-      case 'media-library':
-        return String(overviewMetrics.totalAssets);
-      case 'landing-page-manager':
-        return `${overviewMetrics.sectionsWithAssignedMediaCount}/${overviewMetrics.totalSectionsCount}`;
       case 'hero-section': {
         const assigned = heroSlots.filter(
           (s) =>
@@ -2786,7 +2613,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ).length;
         return `${assigned}/${heroSlots.length}`;
       }
-      case 'discovery-showcase': {
+      case 'problem-section': {
         const combined = [...problemRoadblockSlots, ...discoverySlots];
         const assigned = combined.filter(
           (s) =>
@@ -2795,37 +2622,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ).length;
         return `${assigned}/${combined.length}`;
       }
-      case 'membership-showcase': {
-        const total =
-          mockupSlots.length + resourceSlots.length + insideGallerySlots.length;
-        const assigned = [
+      case 'solution-section': {
+        const combined = [
           ...mockupSlots,
           ...resourceSlots,
           ...insideGallerySlots,
-        ].filter(
+        ];
+        const assigned = combined.filter(
           (s) =>
             assignments[s.slotId]?.assignedAssetId &&
             assignments[s.slotId]?.secureUrl
         ).length;
-        return `${assigned}/${total}`;
+        return `${assigned}/${combined.length}`;
       }
       case 'testimonials-and-proof': {
-        const total =
-          proofFeedbackSlots.length +
-          proofCreationSlots.length +
-          proofScreenshotSlots.length +
-          proofExperienceSlots.length;
-        const assigned = [
+        const combined = [
           ...proofFeedbackSlots,
           ...proofCreationSlots,
           ...proofScreenshotSlots,
           ...proofExperienceSlots,
-        ].filter(
+        ];
+        const assigned = combined.filter(
           (s) =>
             assignments[s.slotId]?.assignedAssetId &&
             assignments[s.slotId]?.secureUrl
         ).length;
-        return `${assigned}/${total}`;
+        return `${assigned}/${combined.length}`;
+      }
+      case 'pricing-faq-footer': {
+        const keys = new Set(['pricing', 'faq', 'final-cta', 'footer']);
+        const total = LANDING_COPY_FIELDS.filter((f) => keys.has(f.sectionId)).length;
+        const edited = Object.keys(landingCopyPayload.overrides).filter((k) => {
+          const def = getLandingCopyFieldDef(k);
+          return def ? keys.has(def.sectionId) : false;
+        }).length;
+        return edited > 0 ? `${edited} edited` : String(total);
       }
       case 'offer-management':
         return heroOfferDraft.campaignEnabled
@@ -2835,6 +2666,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         return courseNotificationsConfig.enabled
           ? String(courseNotificationsConfig.recipientNames.length)
           : 'Off';
+      case 'media-library':
+        return String(overviewMetrics.totalAssets);
       case 'cloudinary-settings':
         return cloudinaryStatus?.configured || publicCloudNameOverride
           ? 'Ready'
@@ -3006,14 +2839,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </p>
               </div>
 
-              {activeNav !== 'media-library' && activeNav !== 'website-media' && (
+              {activeNav !== 'media-library' && (
                 <div className="flex items-center gap-2 shrink-0">
                   <Button
                     variant="primary"
                     size="sm"
                     onClick={() => setActiveNav('media-library')}
                   >
-                    Upload Media
+                    All Media Library
                   </Button>
                 </div>
               )}
@@ -3048,28 +2881,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <X className="w-4 h-4" />
                 </button>
               </div>
-            )}
-
-            {/* =========================================================
-                SECTION 1B: WEBSITE MEDIA MANAGER
-               ========================================================= */}
-            {activeNav === 'website-media' && (
-              <WebsiteMediaManager
-                assets={assets}
-                assignments={assignments}
-                cloudinaryConfigured={Boolean(
-                  cloudinaryStatus?.configured || publicCloudNameOverride
-                )}
-                cloudName={
-                  cloudinaryStatus?.cloudName || publicCloudNameOverride || null
-                }
-                onUploadAndReplaceSlot={handleWebsiteMediaUploadAndReplace}
-                onAssignExistingAssetToSlot={handleWebsiteMediaAssignExisting}
-                onSaveSlotPresentation={handleWebsiteMediaSavePresentation}
-                onRestoreSlotDefault={handleWebsiteMediaRestoreDefault}
-                onAddProofDynamicSlot={(group) => handleAddDynamicSlot(group)}
-                onNavigatePublic={onNavigatePublic}
-              />
             )}
 
             {/* =========================================================
@@ -3159,10 +2970,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setActiveNav('landing-page-manager')}
+                      onClick={() => setActiveNav('testimonials-and-proof')}
                       className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C8F542] hover:underline cursor-pointer"
                     >
-                      <span>Open Full Landing Page Manager</span>
+                      <span>Open Experiences & Proof</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -3356,13 +3167,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </div>
                         <button
                           type="button"
-                          onClick={() => {
-                            setManagerFilter('needs-media');
-                            setActiveNav('landing-page-manager');
-                          }}
+                          onClick={() => setActiveNav('media-library')}
                           className="text-xs font-semibold text-[#C8F542] hover:underline cursor-pointer"
                         >
-                          Filter Manager
+                          Open Media Library
                         </button>
                       </div>
 
@@ -3821,7 +3629,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                               {/* Asset Action Bar */}
                               <div className="px-5 py-3.5 bg-[#101323] border-t border-[#F5F6F8]/10 flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex items-center gap-3">
+                                <div className="flex flex-wrap items-center gap-3">
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -3838,6 +3646,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   >
                                     <span>Assign to Section</span>
                                   </button>
+
+                                  {asset.resourceType === 'image' && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setCropTarget({
+                                          kind: 'asset',
+                                          asset,
+                                          title: asset.title,
+                                          imageUrl: asset.secureUrl,
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#F5F6F8] hover:text-[#C8F542] cursor-pointer"
+                                    >
+                                      <Crop className="w-3.5 h-3.5" />
+                                      <span>Crop</span>
+                                    </button>
+                                  )}
 
                                   <button
                                     type="button"
@@ -3875,595 +3701,58 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             )}
 
             {/* =========================================================
-                SECTION 3: LANDING PAGE MANAGER
+                UNIFIED SECTION EDITORS (TEXT + MEDIA SIDE-BY-SIDE)
                ========================================================= */}
-            {activeNav === 'landing-page-manager' && (
-              <div className="space-y-6">
-                {/* Filter Bar showing completion status */}
-                <div className="rounded-2xl bg-[#161A2E] border border-[#F5F6F8]/12 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <h2 className="text-lg font-bold text-[#F5F6F8]">
-                      Visual Section Assignment Overview
-                    </h2>
-                    <p className="text-xs text-[#9BA3B8]">
-                      {overviewMetrics.assignedSlotsCount} of{' '}
-                      {overviewMetrics.totalSlotsCount} slots assigned ·{' '}
-                      {overviewMetrics.missingAssignments.length} slots still need media
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {(
-                      [
-                        { id: 'all', label: 'All Sections' },
-                        {
-                          id: 'needs-media',
-                          label: `Needs Media (${
-                            overviewMetrics.sectionSummaries.filter(
-                              (s) => s.missingSlots.length > 0
-                            ).length
-                          })`,
-                        },
-                        {
-                          id: 'completed',
-                          label: `Completed (${overviewMetrics.fullyAssignedSectionsCount})`,
-                        },
-                      ] as const
-                    ).map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setManagerFilter(f.id)}
-                        className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                          managerFilter === f.id
-                            ? 'bg-[#C8F542] text-[#101323]'
-                            : 'bg-[#101323] text-[#9BA3B8] hover:text-[#F5F6F8]'
-                        }`}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Section Cards */}
-                {overviewMetrics.sectionSummaries
-                  .filter((sec) => {
-                    if (managerFilter === 'needs-media') {
-                      return sec.missingSlots.length > 0;
-                    }
-                    if (managerFilter === 'completed') {
-                      return sec.missingSlots.length === 0;
-                    }
-                    return true;
-                  })
-                  .map((secSummary) => {
-                    const sectionSlots = allSlots
-                      .filter((s) => s.sectionId === secSummary.sectionId)
-                      .sort((a, b) => {
-                        const orderA =
-                          assignments[a.slotId]?.displayOrder ?? a.defaultOrder;
-                        const orderB =
-                          assignments[b.slotId]?.displayOrder ?? b.defaultOrder;
-                        return orderA - orderB;
-                      });
-
-                    return (
-                      <section
-                        key={secSummary.sectionId}
-                        className="rounded-2xl bg-[#161A2E] border border-[#F5F6F8]/12 p-5 sm:p-6"
-                      >
-                        <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F5F6F8]/10 pb-4">
-                          <div>
-                            <div className="flex items-center gap-2.5">
-                              <h3 className="text-lg font-extrabold text-[#F5F6F8]">
-                                {secSummary.sectionName}
-                              </h3>
-                              <span
-                                className={`rounded-md px-2 py-0.5 text-[11px] font-mono-num font-semibold ${
-                                  secSummary.missingSlots.length === 0
-                                    ? 'bg-[#C8F542] text-[#101323]'
-                                    : 'bg-[#8B5CF6]/20 text-[#F5F6F8] border border-[#8B5CF6]/40'
-                                }`}
-                              >
-                                {secSummary.missingSlots.length === 0
-                                  ? 'Section Complete'
-                                  : `${secSummary.missingSlots.length} Slot(s) Need Media`}
-                              </span>
-                            </div>
-                            <p className="mt-1 text-xs text-[#9BA3B8]">
-                              {secSummary.assignedSlots} of{' '}
-                              {secSummary.totalSlots} media slots populated ({secSummary.completionPercent}%)
-                            </p>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => setActiveNav(secSummary.navTarget)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8F542]/40 bg-[#101323] px-3.5 py-2 text-xs font-semibold text-[#C8F542] hover:bg-[#C8F542] hover:text-[#101323] transition-colors cursor-pointer self-start sm:self-auto"
-                          >
-                            <span>Open Dedicated Section View</span>
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                          {sectionSlots.map((slotDef, index) =>
-                            renderSlotControlCard(
-                              slotDef,
-                              index,
-                              sectionSlots.length
-                            )
-                          )}
-                        </div>
-                      </section>
-                    );
-                  })}
-              </div>
+            {(activeNav === 'hero-section' ||
+              activeNav === 'problem-section' ||
+              activeNav === 'solution-section' ||
+              activeNav === 'testimonials-and-proof' ||
+              activeNav === 'pricing-faq-footer') && (
+              <UnifiedSectionEditor
+                sectionTab={activeNav as UnifiedEditorSectionTab}
+                savedOverrides={landingCopyPayload.overrides}
+                savingCopy={savingLandingCopy}
+                onPublishOverrides={handlePublishLandingCopy}
+                allSlots={allSlots}
+                assignments={assignments}
+                onUploadFileToSlot={handleUnifiedUploadFileToSlot}
+                onOpenAssetPicker={(slotDef) => {
+                  setAssignModalSlot(slotDef);
+                  setSelectedAssetIdInModal(
+                    assignments[slotDef.slotId]?.assignedAssetId || ''
+                  );
+                }}
+                onOpenCropModal={({ slotDef, title, imageUrl }) => {
+                  const defaultAspect: '16:9' | '4:3' | '1:1' | '9:16' =
+                    slotDef.aspectRatio === '9:16'
+                      ? '9:16'
+                      : slotDef.aspectRatio === '1:1'
+                      ? '1:1'
+                      : slotDef.aspectRatio === '4:3'
+                      ? '4:3'
+                      : '16:9';
+                  setCropTarget({
+                    kind: 'slot',
+                    slotDef,
+                    title,
+                    imageUrl,
+                    defaultAspect,
+                  });
+                }}
+                onOpenPreview={(media) => setPreviewAsset(media)}
+                onToggleSlotVisible={(slotDef, visible) =>
+                  updateSlotVisibilityOrOrder(slotDef, { visible })
+                }
+                onUpdateSlotPresentation={handleUnifiedUpdateSlotPresentation}
+                onMoveSlotOrder={handleMoveSlotOrder}
+                onClearSlot={handleUnifiedClearSlot}
+                onAddDynamicSlot={(group) => handleAddDynamicSlot(group)}
+                onJumpToOffers={() => setActiveNav('offer-management')}
+              />
             )}
 
             {/* =========================================================
-                SECTION 4: HERO SECTION (DEDICATED CONTROLS)
-               ========================================================= */}
-            {activeNav === 'hero-section' && (
-              <div className="space-y-6">
-                {/* Combined Live Hero Preview Card */}
-                <section className="rounded-2xl bg-[#161A2E] border border-[#F5F6F8]/12 p-5 sm:p-6">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[#F5F6F8]/10">
-                    <div>
-                      <p className="text-xs font-mono-num text-[#C8F542]">
-                        Live Hero Viewport Simulation
-                      </p>
-                      <h2 className="mt-1 text-lg font-bold text-[#F5F6F8]">
-                        Hero Video & Poster Thumbnail Combined Preview
-                      </h2>
-                    </div>
-                    <span className="text-xs font-mono-num text-[#9BA3B8]">
-                      16:9 Primary Hero Container
-                    </span>
-                  </div>
-
-                  <div className="mt-5 rounded-2xl bg-[#101323] border border-[#F5F6F8]/10 p-4 sm:p-6">
-                    {assignments['hero-primary-video']?.assignedAssetId &&
-                    assignments['hero-primary-video']?.secureUrl ? (
-                      <div className="aspect-video overflow-hidden rounded-xl bg-[#0C0E1B] border border-[#C8F542]/30 flex items-center justify-center">
-                        {assignments['hero-primary-video'].resourceType ===
-                        'video' ? (
-                          <video
-                            src={getOptimizedCloudinaryUrl(
-                              assignments['hero-primary-video'].secureUrl
-                            )}
-                            poster={
-                              assignments['hero-poster-image']?.secureUrl
-                                ? getOptimizedCloudinaryUrl(
-                                    assignments['hero-poster-image'].secureUrl,
-                                    { width: 1280 }
-                                  )
-                                : undefined
-                            }
-                            controls
-                            playsInline
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <img
-                            src={getOptimizedCloudinaryUrl(
-                              assignments['hero-primary-video'].secureUrl,
-                              { width: 1280 }
-                            )}
-                            alt={assignments['hero-primary-video'].assetTitle}
-                            referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover"
-                          />
-                        )}
-                      </div>
-                    ) : (
-                      <div className="aspect-video rounded-xl border border-dashed border-[#C8F542]/35 bg-[#0C0E1B] p-6 flex flex-col items-center justify-center text-center">
-                        <Play className="w-8 h-8 text-[#C8F542] mb-2" />
-                        <p className="text-sm font-bold text-[#F5F6F8]">
-                          Hero Video Slot Currently Using Phase 1 Placeholder
-                        </p>
-                        <p className="mt-1 text-xs text-[#9BA3B8] max-w-md">
-                          Assign a Hero Video and Hero Poster below to replace the placeholder on the public landing page.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </section>
-
-                {/* Individual Hero Video and Hero Poster Controls */}
-                <section className="rounded-2xl bg-[#161A2E] border border-[#F5F6F8]/12 p-5 sm:p-6">
-                  <h3 className="text-lg font-bold text-[#F5F6F8] mb-4">
-                    Hero Media Slot Controls
-                  </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    {heroSlots.map((slotDef, index) =>
-                      renderSlotControlCard(slotDef, index, heroSlots.length)
-                    )}
-                  </div>
-                </section>
-
-                {/* Hero Offer, Three-Hour Countdown & WhatsApp CTA Controls */}
-                <section
-                  id="admin-hero-offer-controls"
-                  className="rounded-2xl bg-[#161A2E] border border-[#F5F6F8]/12 p-5 sm:p-6"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[#F5F6F8]/10">
-                    <div>
-                      <p className="text-xs font-mono-num text-[#C8F542]">
-                        Hero Conversion & Pricing Engine
-                      </p>
-                      <h3 className="mt-1 text-lg font-bold text-[#F5F6F8]">
-                        Introductory Offer, Three-Hour Countdown & WhatsApp CTA
-                      </h3>
-                      <p className="mt-1 text-xs text-[#9BA3B8]">
-                        Configure validated pricing transitions, reference price approval, genuine countdown expiry behaviour, and WhatsApp enquiry destination.
-                      </p>
-                    </div>
-                    <span
-                      className={`text-xs font-mono-num px-2.5 py-1 rounded-md border ${
-                        isGenuineCountdownConfigured(heroOfferDraft)
-                          ? 'border-[#C8F542]/40 text-[#C8F542] bg-[#C8F542]/10'
-                          : 'border-[#F5F6F8]/15 text-[#9BA3B8] bg-[#101323]'
-                      }`}
-                    >
-                      {isGenuineCountdownConfigured(heroOfferDraft)
-                        ? `Countdown Active (${heroOfferDraft.countdownDurationHours}h)`
-                        : 'Countdown Hidden'}
-                    </span>
-                  </div>
-
-                  {heroOfferErrors.length > 0 && (
-                    <div className="mt-4 rounded-xl border border-red-400/40 bg-red-500/10 p-3.5 text-xs text-red-200 space-y-1">
-                      {heroOfferErrors.map((errMsg, idx) => (
-                        <p key={idx}>{errMsg}</p>
-                      ))}
-                    </div>
-                  )}
-
-                  <form
-                    onSubmit={handleSaveHeroOfferConfig}
-                    className="mt-5 space-y-5"
-                  >
-                    {/* Pricing Row: Introductory Price, Reference Price, Next Membership Price */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      <div>
-                        <label
-                          htmlFor="admin-intro-price"
-                          className="block text-xs font-semibold text-[#F5F6F8] mb-1.5"
-                        >
-                          Introductory Price (₦)
-                        </label>
-                        <input
-                          id="admin-intro-price"
-                          type="number"
-                          min={100}
-                          step={100}
-                          value={heroOfferDraft.introductoryPrice}
-                          onChange={(e) =>
-                            setHeroOfferDraft((prev) => ({
-                              ...prev,
-                              introductoryPrice: Number(e.target.value) || 0,
-                            }))
-                          }
-                          className="w-full rounded-xl bg-[#101323] border border-[#F5F6F8]/15 px-3.5 py-2.5 text-sm font-mono-num text-[#F5F6F8] focus:outline-none focus:border-[#C8F542]"
-                        />
-                        <p className="mt-1 text-[11px] text-[#9BA3B8]">
-                          Active price while introductory offer is running.
-                        </p>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="admin-reference-price"
-                          className="block text-xs font-semibold text-[#F5F6F8] mb-1.5"
-                        >
-                          Reference Price (₦ Crossed Out)
-                        </label>
-                        <input
-                          id="admin-reference-price"
-                          type="number"
-                          min={0}
-                          step={500}
-                          value={heroOfferDraft.referencePrice}
-                          onChange={(e) =>
-                            setHeroOfferDraft((prev) => ({
-                              ...prev,
-                              referencePrice: Number(e.target.value) || 0,
-                            }))
-                          }
-                          className="w-full rounded-xl bg-[#101323] border border-[#F5F6F8]/15 px-3.5 py-2.5 text-sm font-mono-num text-[#F5F6F8] focus:outline-none focus:border-[#C8F542]"
-                        />
-                        <label className="mt-2 inline-flex items-center gap-2 text-xs text-[#9BA3B8] cursor-pointer">
-                          <input
-                            id="admin-reference-approved"
-                            type="checkbox"
-                            checked={heroOfferDraft.referencePriceApproved}
-                            onChange={(e) =>
-                              setHeroOfferDraft((prev) => ({
-                                ...prev,
-                                referencePriceApproved: e.target.checked,
-                              }))
-                            }
-                            className="rounded border-[#F5F6F8]/30 bg-[#101323] text-[#C8F542]"
-                          />
-                          <span>Approved genuine reference price</span>
-                        </label>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="admin-next-price"
-                          className="block text-xs font-semibold text-[#F5F6F8] mb-1.5"
-                        >
-                          Next Membership Price After Expiry (₦)
-                        </label>
-                        <input
-                          id="admin-next-price"
-                          type="number"
-                          min={100}
-                          step={500}
-                          value={heroOfferDraft.nextPrice ?? ''}
-                          placeholder="e.g. 5000"
-                          onChange={(e) =>
-                            setHeroOfferDraft((prev) => ({
-                              ...prev,
-                              nextPrice:
-                                e.target.value.trim() === ''
-                                  ? null
-                                  : Number(e.target.value),
-                            }))
-                          }
-                          className="w-full rounded-xl bg-[#101323] border border-[#F5F6F8]/15 px-3.5 py-2.5 text-sm font-mono-num text-[#F5F6F8] focus:outline-none focus:border-[#C8F542]"
-                        />
-                        <p className="mt-1 text-[11px] text-[#9BA3B8]">
-                          Displayed and used in WhatsApp instructions after countdown reaches zero.
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Countdown & Genuine Expiry Behaviour Controls */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-[#F5F6F8]/10">
-                      <div className="space-y-2.5">
-                        <span className="block text-xs font-semibold text-[#F5F6F8]">
-                          Countdown Activation
-                        </span>
-                        <label className="inline-flex items-center gap-2.5 text-xs text-[#F5F6F8] cursor-pointer">
-                          <input
-                            id="admin-countdown-enabled"
-                            type="checkbox"
-                            checked={heroOfferDraft.countdownEnabled}
-                            onChange={(e) =>
-                              setHeroOfferDraft((prev) => ({
-                                ...prev,
-                                countdownEnabled: e.target.checked,
-                              }))
-                            }
-                            className="rounded border-[#F5F6F8]/30 bg-[#101323] text-[#C8F542]"
-                          />
-                          <span>Enable Hero Countdown Timer</span>
-                        </label>
-
-                        <label className="inline-flex items-center gap-2.5 text-xs text-[#F5F6F8] cursor-pointer">
-                          <input
-                            id="admin-genuine-expiry-enabled"
-                            type="checkbox"
-                            checked={heroOfferDraft.genuineExpiryEnabled}
-                            onChange={(e) =>
-                              setHeroOfferDraft((prev) => ({
-                                ...prev,
-                                genuineExpiryEnabled: e.target.checked,
-                              }))
-                            }
-                            className="rounded border-[#F5F6F8]/30 bg-[#101323] text-[#C8F542]"
-                          />
-                          <span>Genuine deadline approved by business</span>
-                        </label>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="admin-countdown-duration"
-                          className="block text-xs font-semibold text-[#F5F6F8] mb-1.5"
-                        >
-                          Countdown Duration (Hours)
-                        </label>
-                        <input
-                          id="admin-countdown-duration"
-                          type="number"
-                          min={0.1}
-                          max={720}
-                          step={0.5}
-                          value={heroOfferDraft.countdownDurationHours}
-                          onChange={(e) => {
-                            const hours = Number(e.target.value) || 3;
-                            setHeroOfferDraft((prev) => ({
-                              ...prev,
-                              countdownDurationHours: hours,
-                              initialDurationMinutes: Number(
-                                (hours * 60).toFixed(2)
-                              ),
-                            }));
-                          }}
-                          className="w-full rounded-xl bg-[#101323] border border-[#F5F6F8]/15 px-3.5 py-2.5 text-sm font-mono-num text-[#F5F6F8] focus:outline-none focus:border-[#C8F542]"
-                        />
-                        <p className="mt-1 text-[11px] text-[#9BA3B8]">
-                          Default is 3 hours from visitor first visit.
-                        </p>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="admin-expiry-behavior"
-                          className="block text-xs font-semibold text-[#F5F6F8] mb-1.5"
-                        >
-                          Genuine Expiry Behaviour
-                        </label>
-                        <select
-                          id="admin-expiry-behavior"
-                          value={heroOfferDraft.expiryBehavior}
-                          onChange={(e) =>
-                            setHeroOfferDraft((prev) => ({
-                              ...prev,
-                              expiryBehavior: e.target
-                                .value as HeroExpiryBehavior,
-                            }))
-                          }
-                          className="w-full rounded-xl bg-[#101323] border border-[#F5F6F8]/15 px-3.5 py-2.5 text-xs text-[#F5F6F8] focus:outline-none focus:border-[#C8F542]"
-                        >
-                          <option value="switch-to-next-price">
-                            Switch to configured Next Price at 00:00:00
-                          </option>
-                          <option value="hide-countdown-keep-intro">
-                            No price increase deadline (Hide countdown)
-                          </option>
-                        </select>
-                        <p className="mt-1 text-[11px] text-[#9BA3B8]">
-                          Hides countdown automatically if no genuine price increase is configured.
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Genuine Promotion Start & End Rule Controls */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-[#F5F6F8]/10">
-                      <div>
-                        <label
-                          htmlFor="admin-promotion-start-at"
-                          className="block text-xs font-semibold text-[#F5F6F8] mb-1.5"
-                        >
-                          Genuine Promotion Start Rule (Optional Start Date/Time)
-                        </label>
-                        <input
-                          id="admin-promotion-start-at"
-                          type="datetime-local"
-                          value={heroOfferDraft.promotionStartAt ?? ''}
-                          onChange={(e) =>
-                            setHeroOfferDraft((prev) => ({
-                              ...prev,
-                              promotionStartAt: e.target.value,
-                            }))
-                          }
-                          className="w-full rounded-xl bg-[#101323] border border-[#F5F6F8]/15 px-3.5 py-2.5 text-sm font-mono-num text-[#F5F6F8] focus:outline-none focus:border-[#C8F542]"
-                        />
-                        <p className="mt-1 text-[11px] text-[#9BA3B8]">
-                          Leave empty to start countdown on visitor first eligible visit immediately, or set a start date/time after which visitor timers become eligible.
-                        </p>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="admin-promotion-end-at"
-                          className="block text-xs font-semibold text-[#F5F6F8] mb-1.5"
-                        >
-                          Genuine Promotion End Cutoff Rule (Optional Global Deadline)
-                        </label>
-                        <input
-                          id="admin-promotion-end-at"
-                          type="datetime-local"
-                          value={heroOfferDraft.promotionEndAt ?? ''}
-                          onChange={(e) =>
-                            setHeroOfferDraft((prev) => ({
-                              ...prev,
-                              promotionEndAt: e.target.value,
-                            }))
-                          }
-                          className="w-full rounded-xl bg-[#101323] border border-[#F5F6F8]/15 px-3.5 py-2.5 text-sm font-mono-num text-[#F5F6F8] focus:outline-none focus:border-[#C8F542]"
-                        />
-                        <p className="mt-1 text-[11px] text-[#9BA3B8]">
-                          Optional hard cutoff date/time when the introductory promotion ends for all visitors if reached before their 03:00:00 window.
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* CTA Wording & WhatsApp Destination Controls */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-[#F5F6F8]/10">
-                      <div>
-                        <label
-                          htmlFor="admin-cta-wording"
-                          className="block text-xs font-semibold text-[#F5F6F8] mb-1.5"
-                        >
-                          Hero CTA Button Wording (use {'{PRICE}'} for dynamic active price)
-                        </label>
-                        <input
-                          id="admin-cta-wording"
-                          type="text"
-                          value={heroOfferDraft.ctaWording}
-                          onChange={(e) =>
-                            setHeroOfferDraft((prev) => ({
-                              ...prev,
-                              ctaWording: e.target.value,
-                            }))
-                          }
-                          className="w-full rounded-xl bg-[#101323] border border-[#F5F6F8]/15 px-3.5 py-2.5 text-sm text-[#F5F6F8] focus:outline-none focus:border-[#C8F542]"
-                        />
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="admin-whatsapp-destination"
-                          className="block text-xs font-semibold text-[#F5F6F8] mb-1.5"
-                        >
-                          WhatsApp Destination Phone Number (International Format)
-                        </label>
-                        <input
-                          id="admin-whatsapp-destination"
-                          type="text"
-                          placeholder="e.g. 2348057025578"
-                          value={heroOfferDraft.whatsAppDestination}
-                          onChange={(e) =>
-                            setHeroOfferDraft((prev) => ({
-                              ...prev,
-                              whatsAppDestination: e.target.value,
-                            }))
-                          }
-                          className="w-full rounded-xl bg-[#101323] border border-[#F5F6F8]/15 px-3.5 py-2.5 text-sm font-mono-num text-[#F5F6F8] focus:outline-none focus:border-[#C8F542]"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="admin-whatsapp-template"
-                        className="block text-xs font-semibold text-[#F5F6F8] mb-1.5"
-                      >
-                        WhatsApp Prefilled Payment & Access Enquiry Message (use {'{PRICE}'} placeholder)
-                      </label>
-                      <textarea
-                        id="admin-whatsapp-template"
-                        rows={2}
-                        value={heroOfferDraft.whatsAppMessageTemplate}
-                        onChange={(e) =>
-                          setHeroOfferDraft((prev) => ({
-                            ...prev,
-                            whatsAppMessageTemplate: e.target.value,
-                          }))
-                        }
-                        className="w-full rounded-xl bg-[#101323] border border-[#F5F6F8]/15 px-3.5 py-2.5 text-xs text-[#F5F6F8] focus:outline-none focus:border-[#C8F542]"
-                      />
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                      <p className="text-xs text-[#9BA3B8]">
-                        Price transitions are validated so visitors and WhatsApp payment instructions always use the exact active membership rate.
-                      </p>
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        size="sm"
-                        disabled={savingHeroOffer}
-                      >
-                        {savingHeroOffer
-                          ? 'Validating & Saving...'
-                          : 'Save Hero Offer & Countdown Settings'}
-                      </Button>
-                    </div>
-                  </form>
-                </section>
-              </div>
-            )}
-
-            {/* =========================================================
-                SECTION 4B: OFFER MANAGEMENT & RECOVERY ANALYTICS
+                SECTION: OFFER MANAGEMENT & RECOVERY ANALYTICS
                ========================================================= */}
             {activeNav === 'offer-management' && (
               <AdminOfferManagement
@@ -4477,7 +3766,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             )}
 
             {/* =========================================================
-                SECTION 4C: COURSE ACCESS NOTIFICATIONS
+                SECTION: COURSE ACCESS NOTIFICATIONS
                ========================================================= */}
             {activeNav === 'course-notifications' && (
               <CourseNotificationsAdminPanel
@@ -4486,525 +3775,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 isCloudAdmin={isAuthorizedCloudAdmin}
                 onPublishConfig={handlePublishCourseNotifications}
               />
-            )}
-
-            {/* =========================================================
-                SECTION 4D: PAGE COPY EDITOR (ALL LANDING PAGE WRITE-UPS)
-               ========================================================= */}
-            {activeNav === 'landing-copy' && (
-              <LandingCopyAdminPanel
-                savedOverrides={landingCopyPayload.overrides}
-                saving={savingLandingCopy}
-                isCloudAdmin={isAuthorizedCloudAdmin}
-                onPublishOverrides={handlePublishLandingCopy}
-              />
-            )}
-
-            {/* =========================================================
-                SECTION 5: DISCOVERY SHOWCASE & PROBLEM ROADBLOCKS
-               ========================================================= */}
-            {activeNav === 'discovery-showcase' && (
-              <div className="space-y-6">
-                {/* 5A: Problem / Roadblocks Full-Background Image Cards (6 Cards) */}
-                <section
-                  id="admin-problem-roadblock-controls"
-                  className="rounded-2xl bg-[#161A2E] border border-[#F5F6F8]/12 p-5 sm:p-6"
-                >
-                  <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#F5F6F8]/10 pb-4">
-                    <div>
-                      <p className="text-xs font-mono-num text-[#C8F542]">
-                        Public Section 01 · Full-Bleed Visual Cards With Bottom-Left Text Overlay
-                      </p>
-                      <h2 className="mt-1 text-lg font-bold text-[#F5F6F8]">
-                        Problem & Roadblocks Background Visual Cards (6 Cards)
-                      </h2>
-                      <p className="mt-1 text-xs text-[#9BA3B8]">
-                        Assign full-bleed background images or videos to Roadblock 01 through Roadblock 06. Each visual covers the entire card behind the dark readability gradient and bottom-left editorial copy.
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBatchModalConfig({
-                          title: 'Problem & Roadblocks Background Cards (6 Cards)',
-                          subtitle:
-                            'Select up to 6 uploaded images or videos to populate the full-background Roadblock 01–06 cards in order.',
-                          targetSlots: problemRoadblockSlots,
-                        });
-                        setBatchSelectedAssetIds([]);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8F542] px-3.5 py-2 text-xs font-bold text-[#101323] hover:bg-[#d4f862] cursor-pointer self-start sm:self-auto"
-                    >
-                      <CheckSquare className="w-4 h-4" />
-                      <span>Batch Assign Roadblock Backgrounds</span>
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    {problemRoadblockSlots.map((slotDef, index) =>
-                      renderSlotControlCard(
-                        slotDef,
-                        index,
-                        problemRoadblockSlots.length
-                      )
-                    )}
-                  </div>
-                </section>
-
-                {/* 5B: AI Discovery Showcase Cards (4 Cards) */}
-                <section className="rounded-2xl bg-[#161A2E] border border-[#F5F6F8]/12 p-5 sm:p-6">
-                  <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#F5F6F8]/10 pb-4">
-                    <div>
-                      <h2 className="text-lg font-bold text-[#F5F6F8]">
-                        AI Discovery Showcase Cards (4 Cards)
-                      </h2>
-                      <p className="mt-1 text-xs text-[#9BA3B8]">
-                        Headline: "You Haven't Explored Even Half of What AI Can Do." Assign images or videos to each showcase card or batch-assign multiple assets at once.
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBatchModalConfig({
-                          title: 'AI Discovery Showcase (4 Cards)',
-                          subtitle:
-                            'Select up to 4 uploaded assets to populate the Discovery Showcase cards in order.',
-                          targetSlots: discoverySlots,
-                        });
-                        setBatchSelectedAssetIds([]);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8F542] px-3.5 py-2 text-xs font-bold text-[#101323] hover:bg-[#d4f862] cursor-pointer self-start sm:self-auto"
-                    >
-                      <CheckSquare className="w-4 h-4" />
-                      <span>Batch Assign Multiple Assets</span>
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    {discoverySlots.map((slotDef, index) =>
-                      renderSlotControlCard(
-                        slotDef,
-                        index,
-                        discoverySlots.length
-                      )
-                    )}
-                  </div>
-                </section>
-              </div>
-            )}
-
-            {/* =========================================================
-                SECTION 6: MEMBERSHIP SHOWCASE (DEDICATED CONTROLS)
-               ========================================================= */}
-            {activeNav === 'membership-showcase' && (
-              <div className="space-y-6">
-                {/* Sub-navigation filter for Membership Showcase */}
-                <div className="rounded-2xl bg-[#161A2E] border border-[#F5F6F8]/12 p-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {(
-                      [
-                        { id: 'all', label: 'All Membership Media' },
-                        {
-                          id: 'mockup',
-                          label: `Telegram Smartphone Carousel (${mockupSlots.length})`,
-                        },
-                        {
-                          id: 'resources',
-                          label: `AI Resource Cards (${resourceSlots.length})`,
-                        },
-                        {
-                          id: 'gallery',
-                          label: `Inside the Membership Gallery (${insideGallerySlots.length})`,
-                        },
-                      ] as const
-                    ).map((tab) => (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setMembershipSubTab(tab.id)}
-                        className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                          membershipSubTab === tab.id
-                            ? 'bg-[#C8F542] text-[#101323]'
-                            : 'bg-[#101323] text-[#9BA3B8] hover:text-[#F5F6F8]'
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* 6A: Telegram Membership Smartphone Mockup Carousel */}
-                {(membershipSubTab === 'all' ||
-                  membershipSubTab === 'mockup') && (
-                  <section className="rounded-2xl bg-[#161A2E] border border-[#F5F6F8]/12 p-5 sm:p-6">
-                    <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F5F6F8]/10 pb-4">
-                      <div>
-                        <p className="text-xs font-mono-num text-[#C8F542]">
-                          Multi-Asset Carousel · 9:16 Mobile Screenshots
-                        </p>
-                        <h2 className="mt-1 text-lg font-bold text-[#F5F6F8]">
-                          Telegram Membership Smartphone Mockup Carousel
-                        </h2>
-                        <p className="mt-1 text-xs text-[#9BA3B8]">
-                          Assign genuine Telegram channel screenshots to the interactive smartphone mockup. Supports multiple carousel screens.
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleAddDynamicSlot('mockup-carousel')
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8F542]/40 bg-[#101323] px-3 py-2 text-xs font-semibold text-[#C8F542] hover:bg-[#161A2E] cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Add Carousel Screen</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setBatchModalConfig({
-                              title: 'Smartphone Mockup Carousel',
-                              subtitle:
-                                'Select multiple Telegram screenshots to populate the smartphone mockup carousel.',
-                              targetSlots: mockupSlots,
-                              dynamicGroupIfOverflow: 'mockup-carousel',
-                            });
-                            setBatchSelectedAssetIds([]);
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8F542] px-3.5 py-2 text-xs font-bold text-[#101323] hover:bg-[#d4f862] cursor-pointer"
-                        >
-                          <CheckSquare className="w-3.5 h-3.5" />
-                          <span>Batch Assign Screenshots</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                      {mockupSlots.map((slotDef, index) =>
-                        renderSlotControlCard(
-                          slotDef,
-                          index,
-                          mockupSlots.length
-                        )
-                      )}
-                    </div>
-                  </section>
-                )}
-
-                {/* 6B: AI Resource Cards */}
-                {(membershipSubTab === 'all' ||
-                  membershipSubTab === 'resources') && (
-                  <section className="rounded-2xl bg-[#161A2E] border border-[#F5F6F8]/12 p-5 sm:p-6">
-                    <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F5F6F8]/10 pb-4">
-                      <div>
-                        <p className="text-xs font-mono-num text-[#8B5CF6]">
-                          Four Core Resource Categories
-                        </p>
-                        <h2 className="mt-1 text-lg font-bold text-[#F5F6F8]">
-                          AI Resource Showcase Cards
-                        </h2>
-                        <p className="mt-1 text-xs text-[#9BA3B8]">
-                          Manage the media for AI Video Tools, AI Image Generation, Animation and Talking Portraits, and AI Advertisement Creation.
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBatchModalConfig({
-                            title: 'AI Resource Showcase Cards',
-                            subtitle:
-                              'Select up to 4 assets to assign across the AI Resource Showcase cards.',
-                            targetSlots: resourceSlots,
-                          });
-                          setBatchSelectedAssetIds([]);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8F542] px-3.5 py-2 text-xs font-bold text-[#101323] hover:bg-[#d4f862] cursor-pointer self-start sm:self-auto"
-                      >
-                        <CheckSquare className="w-3.5 h-3.5" />
-                        <span>Batch Assign Resource Cards</span>
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                      {resourceSlots.map((slotDef, index) =>
-                        renderSlotControlCard(
-                          slotDef,
-                          index,
-                          resourceSlots.length
-                        )
-                      )}
-                    </div>
-                  </section>
-                )}
-
-                {/* 6C: Inside the Membership Visual Gallery */}
-                {(membershipSubTab === 'all' ||
-                  membershipSubTab === 'gallery') && (
-                  <section className="rounded-2xl bg-[#161A2E] border border-[#F5F6F8]/12 p-5 sm:p-6">
-                    <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F5F6F8]/10 pb-4">
-                      <div>
-                        <p className="text-xs font-mono-num text-[#C8F542]">
-                          Multi-Asset Channel Gallery
-                        </p>
-                        <h2 className="mt-1 text-lg font-bold text-[#F5F6F8]">
-                          Inside the Telegram Membership Gallery
-                        </h2>
-                        <p className="mt-1 text-xs text-[#9BA3B8]">
-                          Manage Telegram posts, tutorials, tool demonstrations, and weekly discovery gallery items. Add extra slots anytime.
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleAddDynamicSlot('inside-gallery')}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8F542]/40 bg-[#101323] px-3 py-2 text-xs font-semibold text-[#C8F542] hover:bg-[#161A2E] cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Add Gallery Slot</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setBatchModalConfig({
-                              title: 'Inside the Membership Gallery',
-                              subtitle:
-                                'Select multiple uploaded assets to populate the Inside the Membership gallery.',
-                              targetSlots: insideGallerySlots,
-                              dynamicGroupIfOverflow: 'inside-gallery',
-                            });
-                            setBatchSelectedAssetIds([]);
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8F542] px-3.5 py-2 text-xs font-bold text-[#101323] hover:bg-[#d4f862] cursor-pointer"
-                        >
-                          <CheckSquare className="w-3.5 h-3.5" />
-                          <span>Batch Assign Gallery</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                      {insideGallerySlots.map((slotDef, index) =>
-                        renderSlotControlCard(
-                          slotDef,
-                          index,
-                          insideGallerySlots.length
-                        )
-                      )}
-                    </div>
-                  </section>
-                )}
-              </div>
-            )}
-
-            {/* =========================================================
-                SECTION 7: TESTIMONIALS AND PROOF (DEDICATED CONTROLS)
-               ========================================================= */}
-            {activeNav === 'testimonials-and-proof' && (
-              <div className="space-y-6">
-                {/* 7A: What AI Can Create Showcase Gallery (Cinema, Action, Horror, Ads, Animation, Visuals) */}
-                <section className="rounded-2xl bg-[#161A2E] border border-[#F5F6F8]/12 p-5 sm:p-6">
-                  <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F5F6F8]/10 pb-4">
-                    <div>
-                      <p className="text-xs font-mono-num text-[#C8F542]">
-                        Proof Area 01 · What AI Can Create (Cinema, Action, Horror, Ads, Animation & Visuals)
-                      </p>
-                      <h2 className="mt-1 text-lg font-bold text-[#F5F6F8]">
-                        What AI Can Create — Video & Visual Showcase
-                      </h2>
-                      <p className="mt-1 text-xs text-[#9BA3B8]">
-                        Upload AI videos or visuals for cinema, action, horror, advertisements, talking characters, and studio imagery. All slots support native video playback.
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleAddDynamicSlot('proof-creation')}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8F542]/40 bg-[#101323] px-3 py-2 text-xs font-semibold text-[#C8F542] hover:bg-[#161A2E] cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add Creation Slot</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBatchModalConfig({
-                            title: 'What AI Can Create Showcase',
-                            subtitle:
-                              'Select multiple AI video, image, animation, or advertisement assets to populate the What AI Can Create gallery.',
-                            targetSlots: proofCreationSlots,
-                            dynamicGroupIfOverflow: 'proof-creation',
-                          });
-                          setBatchSelectedAssetIds([]);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8F542] px-3.5 py-2 text-xs font-bold text-[#101323] hover:bg-[#d4f862] cursor-pointer"
-                      >
-                        <CheckSquare className="w-3.5 h-3.5" />
-                        <span>Batch Assign Creations</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    {proofCreationSlots.map((slotDef, index) =>
-                      renderSlotControlCard(
-                        slotDef,
-                        index,
-                        proofCreationSlots.length
-                      )
-                    )}
-                  </div>
-                </section>
-
-                {/* 7B: Genuine Member Feedback / Student Proofs */}
-                <section className="rounded-2xl bg-[#161A2E] border border-[#F5F6F8]/12 p-5 sm:p-6">
-                  <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F5F6F8]/10 pb-4">
-                    <div>
-                      <p className="text-xs font-mono-num text-[#8B5CF6]">
-                        Proof Area 02 · Member Experiences (Student Feedback Category)
-                      </p>
-                      <h2 className="mt-1 text-lg font-bold text-[#F5F6F8]">
-                        Member Experiences & Feedback Gallery
-                      </h2>
-                      <p className="mt-1 text-xs text-[#9BA3B8]">
-                        Assign the prominent featured capture and supporting member feedback images or videos.
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleAddDynamicSlot('proof-feedback')}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8F542]/40 bg-[#101323] px-3 py-2 text-xs font-semibold text-[#C8F542] hover:bg-[#161A2E] cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add Feedback Slot</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBatchModalConfig({
-                            title: 'Member Feedback Captures',
-                            subtitle:
-                              'Select multiple member feedback images or videos to assign to the Member Experiences gallery.',
-                            targetSlots: proofFeedbackSlots,
-                            dynamicGroupIfOverflow: 'proof-feedback',
-                          });
-                          setBatchSelectedAssetIds([]);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8F542] px-3.5 py-2 text-xs font-bold text-[#101323] hover:bg-[#d4f862] cursor-pointer"
-                      >
-                        <CheckSquare className="w-3.5 h-3.5" />
-                        <span>Batch Assign Feedback</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    {proofFeedbackSlots.map((slotDef, index) =>
-                      renderSlotControlCard(
-                        slotDef,
-                        index,
-                        proofFeedbackSlots.length
-                      )
-                    )}
-                  </div>
-                </section>
-
-                {/* 7C: Telegram Channel Screenshots (Device-Inspired Gallery) */}
-                <section className="rounded-2xl bg-[#161A2E] border border-[#F5F6F8]/12 p-5 sm:p-6">
-                  <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F5F6F8]/10 pb-4">
-                    <div>
-                      <p className="text-xs font-mono-num text-[#C8F542]">
-                        Proof Area 03 · Telegram Channel Screenshots Category
-                      </p>
-                      <h2 className="mt-1 text-lg font-bold text-[#F5F6F8]">
-                        Inside the Channel — Device Gallery
-                      </h2>
-                      <p className="mt-1 text-xs text-[#9BA3B8]">
-                        Assign genuine screenshots or screen-recording videos from inside the private Weekly AI Tools Telegram channel.
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleAddDynamicSlot('proof-screenshot')}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8F542]/40 bg-[#101323] px-3 py-2 text-xs font-semibold text-[#C8F542] hover:bg-[#161A2E] cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add Screenshot Slot</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBatchModalConfig({
-                            title: 'Telegram Channel Previews',
-                            subtitle:
-                              'Select multiple Telegram screenshots or videos to populate the Inside the Channel device gallery.',
-                            targetSlots: proofScreenshotSlots,
-                            dynamicGroupIfOverflow: 'proof-screenshot',
-                          });
-                          setBatchSelectedAssetIds([]);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8F542] px-3.5 py-2 text-xs font-bold text-[#101323] hover:bg-[#d4f862] cursor-pointer"
-                      >
-                        <CheckSquare className="w-3.5 h-3.5" />
-                        <span>Batch Assign Screenshots</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                    {proofScreenshotSlots.map((slotDef, index) =>
-                      renderSlotControlCard(
-                        slotDef,
-                        index,
-                        proofScreenshotSlots.length
-                      )
-                    )}
-                  </div>
-                </section>
-
-                {/* 7D: Additional Supporting Member Feedback */}
-                <section className="rounded-2xl bg-[#161A2E] border border-[#F5F6F8]/12 p-5 sm:p-6">
-                  <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F5F6F8]/10 pb-4">
-                    <div>
-                      <p className="text-xs font-mono-num text-[#8B5CF6]">
-                        Proof Area 04 · Supporting Member Feedback Screenshots
-                      </p>
-                      <h2 className="mt-1 text-lg font-bold text-[#F5F6F8]">
-                        Supporting Member Feedback Slots
-                      </h2>
-                      <p className="mt-1 text-xs text-[#9BA3B8]">
-                        Displayed right beneath the featured member feedback screenshot (and swipeable on mobile).
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    {proofExperienceSlots.map((slotDef, index) =>
-                      renderSlotControlCard(
-                        slotDef,
-                        index,
-                        proofExperienceSlots.length
-                      )
-                    )}
-                  </div>
-                </section>
-              </div>
             )}
 
             {/* =========================================================
@@ -5519,130 +4289,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       )}
 
       {/* =========================================================
-          MODAL 3: MULTI-ASSET BATCH ASSIGNMENT FOR GALLERIES & CAROUSELS
+          MODAL 3: INTERACTIVE IMAGE CROPPER (CLOUDINARY & CANVAS)
          ========================================================= */}
-      {batchModalConfig && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="batch-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0E1B]/85 backdrop-blur-sm p-4"
-        >
-          <div className="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl bg-[#161A2E] border border-[#F5F6F8]/20 p-6 sm:p-8 shadow-2xl">
-            <div className="flex items-start justify-between gap-4 border-b border-[#F5F6F8]/10 pb-4">
-              <div>
-                <p className="text-xs font-mono-num text-[#C8F542]">
-                  Multi-Asset Gallery & Carousel Assignment
-                </p>
-                <h3
-                  id="batch-modal-title"
-                  className="mt-1 text-xl font-bold text-[#F5F6F8]"
-                >
-                  {batchModalConfig.title}
-                </h3>
-                <p className="mt-1 text-xs text-[#9BA3B8]">
-                  {batchModalConfig.subtitle}
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close batch assignment modal"
-                onClick={() => setBatchModalConfig(null)}
-                className="rounded-lg p-1.5 text-[#9BA3B8] hover:text-[#F5F6F8] cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="my-5 flex-1 overflow-y-auto space-y-2.5 pr-1">
-              {assets.length === 0 ? (
-                <div className="rounded-xl bg-[#101323] border border-dashed border-[#F5F6F8]/15 p-8 text-center">
-                  <p className="text-sm font-semibold text-[#F5F6F8]">
-                    No uploaded assets in the Media Library yet.
-                  </p>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="mt-4"
-                    onClick={() => {
-                      setBatchModalConfig(null);
-                      setActiveNav('media-library');
-                    }}
-                  >
-                    Go to Media Library
-                  </Button>
-                </div>
-              ) : (
-                assets.map((asset) => {
-                  const isChecked = batchSelectedAssetIds.includes(asset.id);
-                  return (
-                    <label
-                      key={asset.id}
-                      className={`flex items-center justify-between gap-4 rounded-xl border p-3.5 cursor-pointer transition-colors ${
-                        isChecked
-                          ? 'bg-[#101323] border-[#C8F542]'
-                          : 'bg-[#101323] border-[#F5F6F8]/10'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() =>
-                            setBatchSelectedAssetIds((prev) =>
-                              prev.includes(asset.id)
-                                ? prev.filter((id) => id !== asset.id)
-                                : [...prev, asset.id]
-                            )
-                          }
-                          className="h-4 w-4 accent-[#C8F542]"
-                        />
-                        <div className="min-w-0">
-                          <p className="text-sm font-bold text-[#F5F6F8] truncate">
-                            {asset.title}
-                          </p>
-                          <p className="text-xs text-[#C8F542]">
-                            {asset.category} · {asset.resourceType.toUpperCase()}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="text-xs font-mono-num text-[#9BA3B8]">
-                        {isChecked
-                          ? `Selected (#${
-                              batchSelectedAssetIds.indexOf(asset.id) + 1
-                            })`
-                          : 'Select'}
-                      </span>
-                    </label>
-                  );
-                })
-              )}
-            </div>
-
-            <div className="pt-4 border-t border-[#F5F6F8]/10 flex items-center justify-between gap-3">
-              <span className="text-xs font-mono-num text-[#C8F542]">
-                {batchSelectedAssetIds.length} asset(s) selected
-              </span>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setBatchModalConfig(null)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={batchSelectedAssetIds.length === 0}
-                  onClick={handleConfirmBatchAssignment}
-                >
-                  Save {batchSelectedAssetIds.length} Assignment(s)
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
+      {cropTarget && (
+        <ImageCropModal
+          title={cropTarget.title}
+          imageUrl={cropTarget.imageUrl}
+          defaultAspect={
+            cropTarget.kind === 'slot' ? cropTarget.defaultAspect : undefined
+          }
+          onClose={() => setCropTarget(null)}
+          onApplyCloudinaryCrop={handleApplyCloudinaryCropForTarget}
+          onUploadCroppedFile={handleUploadCroppedFileForTarget}
+        />
       )}
 
       {/* =========================================================
