@@ -252,23 +252,17 @@ const FeedbackScreenshotCard: React.FC<FeedbackCardProps> = ({
 
   const live = hasActiveMedia(assignment) && !mediaLoadError;
 
-  const aspectClass = featured
-    ? 'aspect-[16/10] sm:aspect-[16/9]'
-    : 'aspect-[4/3]';
-
   if (live && assignment) {
     const isVideo = assignment.resourceType === 'video';
     const optimizedUrl = getOptimizedCloudinaryUrl(assignment.secureUrl, {
-      width: isVideo ? 720 : featured ? 1280 : 800,
+      width: isVideo ? 720 : 1080,
       quality: isVideo ? 'auto:eco' : 'auto',
       resourceType: isVideo ? 'video' : 'image',
     });
     const responsiveImage = !isVideo
       ? getCloudinaryResponsiveImageAttrs(assignment.secureUrl, {
-          widths: featured ? [480, 800, 1280] : [360, 640, 900],
-          sizes: featured
-            ? '(max-width: 640px) 84vw, 92vw'
-            : '(max-width: 640px) 84vw, 31vw',
+          widths: [400, 720, 1080],
+          sizes: '(max-width: 640px) 92vw, 520px',
         })
       : null;
     const videoPosterUrl = isVideo
@@ -282,7 +276,7 @@ const FeedbackScreenshotCard: React.FC<FeedbackCardProps> = ({
     const displayTitle = resolveCleanDisplayTitle(assignment.assetTitle, title);
     const presentation = resolveSlotPresentation(assignment, {
       focalPosition: 'center',
-      objectFit: 'cover',
+      objectFit: 'contain',
       altText: displayTitle,
     });
 
@@ -291,13 +285,9 @@ const FeedbackScreenshotCard: React.FC<FeedbackCardProps> = ({
         <figure
           data-slot-id={slotId}
           data-media-state="live-cloudinary"
-          className={`group overflow-hidden rounded-[22px] bg-white border border-[#151515]/10 shadow-[0_1px_2px_rgba(21,21,21,0.04),0_14px_34px_rgba(21,21,21,0.06)] hover:border-[#151515]/25 transition-all duration-300 flex flex-col ${
-            featured ? 'p-2.5 sm:p-3.5' : 'p-2'
-          }`}
+          className="break-inside-avoid mb-5 sm:mb-6 group overflow-hidden rounded-[22px] bg-white border border-[#151515]/10 shadow-[0_1px_2px_rgba(21,21,21,0.04),0_14px_34px_rgba(21,21,21,0.06)] hover:border-[#151515]/25 transition-all duration-300 flex flex-col p-2 sm:p-2.5"
         >
-          <div
-            className={`relative w-full overflow-hidden rounded-[16px] bg-[#101114] ${aspectClass}`}
-          >
+          <div className="relative w-full overflow-hidden rounded-[16px] bg-[#101114]">
             {isVideo ? (
               <video
                 src={optimizedUrl}
@@ -306,7 +296,7 @@ const FeedbackScreenshotCard: React.FC<FeedbackCardProps> = ({
                 playsInline
                 preload="none"
                 onError={() => setMediaLoadError(true)}
-                className={`block h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
+                className="block w-full h-auto"
               />
             ) : (
               <button
@@ -321,20 +311,18 @@ const FeedbackScreenshotCard: React.FC<FeedbackCardProps> = ({
                   })
                 }
                 aria-label={`Inspect ${displayTitle} full size`}
-                className="relative block h-full w-full text-left cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#151515]"
+                className="relative block w-full text-left cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#151515]"
               >
                 <img
                   src={responsiveImage?.src || optimizedUrl}
                   srcSet={responsiveImage?.srcSet}
                   sizes={responsiveImage?.sizes}
                   alt={presentation.altText}
-                  width={featured ? 1280 : 800}
-                  height={featured ? 720 : 600}
                   referrerPolicy="no-referrer"
                   loading="lazy"
                   decoding="async"
                   onError={() => setMediaLoadError(true)}
-                  className={`block h-full w-full ${presentation.fitClass} ${presentation.focalClass} transition-transform duration-700 ease-out group-hover:scale-[1.025] motion-reduce:transition-none motion-reduce:group-hover:scale-100`}
+                  className="block w-full h-auto transition-transform duration-700 ease-out group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
                 />
                 <span
                   aria-hidden="true"
@@ -365,9 +353,9 @@ const FeedbackScreenshotCard: React.FC<FeedbackCardProps> = ({
       aria-label={title}
       data-slot-id={slotId}
       data-media-state="awaiting-upload"
-      className={`relative overflow-hidden rounded-[22px] bg-white border border-[#151515]/10 shadow-[0_1px_2px_rgba(21,21,21,0.03),0_12px_30px_rgba(21,21,21,0.04)] flex flex-col justify-between select-none h-full min-h-[268px] ${
+      className={`break-inside-avoid mb-5 sm:mb-6 relative overflow-hidden rounded-[22px] bg-white border border-[#151515]/10 shadow-[0_1px_2px_rgba(21,21,21,0.03),0_12px_30px_rgba(21,21,21,0.04)] flex flex-col justify-between select-none min-h-[268px] ${
         featured
-          ? 'p-5 sm:p-8 sm:aspect-[16/9]'
+          ? 'p-5 sm:p-8 sm:aspect-[4/3]'
           : 'p-5 sm:aspect-[4/3]'
       }`}
     >
@@ -860,10 +848,8 @@ export const ProofSection: React.FC<ProofSectionProps> = React.memo(({
   const [heldMarqueeRow, setHeldMarqueeRow] = useState<'top' | 'bottom' | null>(
     null
   );
-  const isSmUp = useMediaQuery('(min-width: 640px)', true);
   const isMdUp = useMediaQuery('(min-width: 768px)', true);
 
-  const feedbackCarouselRef = useRef<HTMLDivElement | null>(null);
   const telegramCarouselRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -928,13 +914,13 @@ export const ProofSection: React.FC<ProofSectionProps> = React.memo(({
   const { topRow: topCreationRow, bottomRow: bottomCreationRow } =
     buildDualMarqueeRows(horizontalCreationItems, 4);
 
-  // Block 02 items: Member Experiences / Student Proofs
+  // Block 02 items: Member Experiences / Student Proofs (unified vertical layout)
   const featuredFeedbackSlot = PROOF_AREAS.studentFeedback.slots[0];
   const supportingFeedbackSlots = [
     ...PROOF_AREAS.studentFeedback.slots.slice(1),
     ...PROOF_AREAS.memberExperiences.slots,
   ];
-  const allMobileFeedbackItems = [
+  const allFeedbackItems = [
     {
       key: featuredFeedbackSlot.id,
       slotId: featuredFeedbackSlot.slotId,
@@ -1161,110 +1147,42 @@ export const ProofSection: React.FC<ProofSectionProps> = React.memo(({
           </ProofRevealBlock>
         </div>
 
-        {/* BLOCK 2 — MEMBER EXPERIENCES / STUDENT PROOFS (NOW AFTER WHAT AI CAN CREATE) */}
+        {/* BLOCK 2 — MEMBER EXPERIENCES / STUDENT PROOFS (VERTICAL LAYOUT FOLLOWING IMAGE DIMENSIONS) */}
         <div
           id={copy.studentFeedback.areaId}
           className="scroll-mt-24 mt-20 sm:mt-28 pt-12 sm:pt-16 border-t border-[#151515]/12"
         >
-          <ProofRevealBlock className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-6">
-            <div className="max-w-3xl">
-              <p className="text-xs font-mono-num font-bold uppercase tracking-[0.18em] text-[#555555]">
-                {copy.studentFeedback.areaTag}
-              </p>
-              <h3 className="mt-3 text-2xl sm:text-3xl lg:text-[34px] font-extrabold tracking-[-0.015em] text-[#151515] leading-[1.15] text-balance">
-                {copy.studentFeedback.title}
-              </h3>
-              <p className="mt-4 text-sm sm:text-base text-[#555555] leading-relaxed">
-                {copy.studentFeedback.description}
-              </p>
-            </div>
-
-            {/* Mobile horizontal swipe controls */}
-            <div className="flex sm:hidden items-center justify-between gap-3">
-              <span className="text-xs font-mono-num uppercase tracking-wider text-[#555555]">
-                Swipe to explore captures
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => scrollCarousel(feedbackCarouselRef, 'prev')}
-                  aria-label="Scroll member feedback left"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white border border-[#151515]/15 text-[#151515] active:scale-95 transition cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => scrollCarousel(feedbackCarouselRef, 'next')}
-                  aria-label="Scroll member feedback right"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#151515] text-[#C8F542] active:scale-95 transition cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
+          <ProofRevealBlock className="max-w-3xl">
+            <p className="text-xs font-mono-num font-bold uppercase tracking-[0.18em] text-[#555555]">
+              {copy.studentFeedback.areaTag}
+            </p>
+            <h3 className="mt-3 text-2xl sm:text-3xl lg:text-[34px] font-extrabold tracking-[-0.015em] text-[#151515] leading-[1.15] text-balance">
+              {copy.studentFeedback.title}
+            </h3>
+            <p className="mt-4 text-sm sm:text-base text-[#555555] leading-relaxed">
+              {copy.studentFeedback.description}
+            </p>
           </ProofRevealBlock>
 
-          {/* Render only the active viewport layout so hidden mobile/desktop trees never double-mount media */}
-          {!isSmUp ? (
-            <ProofRevealBlock delayMs={70} className="mt-6">
-              <div
-                ref={feedbackCarouselRef}
-                data-mobile-carousel="member-feedback"
-                className="flex overflow-x-auto snap-x snap-mandatory gap-4 pb-3 no-scrollbar"
-              >
-                {allMobileFeedbackItems.map((item) => (
-                  <div
-                    key={`mobile-${item.key}`}
-                    className="w-[82vw] max-w-[330px] shrink-0 snap-start"
-                  >
-                    <FeedbackScreenshotCard
-                      slotId={item.slotId}
-                      assignment={item.assignment}
-                      title={item.title}
-                      placeholderNote={item.placeholderNote}
-                      featured={item.featured}
-                      onOpenLightbox={setLightbox}
-                    />
-                  </div>
-                ))}
-              </div>
-            </ProofRevealBlock>
-          ) : (
-            <ProofRevealBlock delayMs={80} className="mt-10 space-y-6">
-              <FeedbackScreenshotCard
-                slotId={featuredFeedbackSlot.slotId}
-                assignment={assignments[featuredFeedbackSlot.slotId]}
-                title={featuredFeedbackSlot.label}
-                placeholderNote={featuredFeedbackSlot.spec}
-                featured
-                onOpenLightbox={setLightbox}
-              />
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 lg:gap-6">
-                {supportingFeedbackSlots.map((slot) => (
-                  <FeedbackScreenshotCard
-                    key={slot.id}
-                    slotId={slot.slotId}
-                    assignment={assignments[slot.slotId]}
-                    title={slot.label}
-                    placeholderNote={slot.spec}
-                    onOpenLightbox={setLightbox}
-                  />
-                ))}
-                {dynamicFeedbackRecords.map((rec) => (
-                  <FeedbackScreenshotCard
-                    key={rec.slotId}
-                    slotId={rec.slotId}
-                    assignment={rec}
-                    title={rec.assetTitle || rec.slotLabel}
-                    placeholderNote="Genuine member feedback capture"
-                    onOpenLightbox={setLightbox}
-                  />
-                ))}
-              </div>
-            </ProofRevealBlock>
-          )}
+          {/* Vertical Masonry Stack — zero horizontal scrolling, every card follows its inserted image proportions */}
+          <ProofRevealBlock delayMs={80} className="mt-8 sm:mt-10">
+            <div
+              data-vertical-gallery="member-feedback"
+              className="columns-1 sm:columns-2 gap-5 sm:gap-6"
+            >
+              {allFeedbackItems.map((item) => (
+                <FeedbackScreenshotCard
+                  key={item.key}
+                  slotId={item.slotId}
+                  assignment={item.assignment}
+                  title={item.title}
+                  placeholderNote={item.placeholderNote}
+                  featured={item.featured}
+                  onOpenLightbox={setLightbox}
+                />
+              ))}
+            </div>
+          </ProofRevealBlock>
         </div>
 
         {/* BLOCK 3 — INSIDE THE CHANNEL (DEVICE-INSPIRED GALLERY) */}
