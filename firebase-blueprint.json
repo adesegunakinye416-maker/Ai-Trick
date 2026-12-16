@@ -1,0 +1,430 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the administrator."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Explicit administrator role marker."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the admin record was created."
+        }
+      },
+      "required": ["uid", "role", "createdAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Cloudinary media asset metadata stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique Firestore document ID for the media asset."
+        },
+        "publicId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Cloudinary public_id of the uploaded asset."
+        },
+        "secureUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 1000,
+          "pattern": "^https://.*$",
+          "description": "Cloudinary HTTPS secure_url for delivery."
+        },
+        "resourceType": {
+          "type": "string",
+          "enum": ["image", "video"],
+          "description": "Media type: image or video."
+        },
+        "format": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "File format extension such as jpg, png, webp, mp4, webm."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Hero Video",
+            "Hero Poster",
+            "AI Discovery Images",
+            "AI Video Examples",
+            "AI Image Examples",
+            "Animation Examples",
+            "AI Advertisement Examples",
+            "Telegram Screenshots",
+            "Student Feedback",
+            "Student Creations",
+            "General Website Media"
+          ],
+          "description": "Admin media library category."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Human-readable display title for the asset."
+        },
+        "altText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Accessible alt text or caption."
+        },
+        "width": {
+          "type": "number",
+          "description": "Pixel width of the asset."
+        },
+        "height": {
+          "type": "number",
+          "description": "Pixel height of the asset."
+        },
+        "bytes": {
+          "type": "number",
+          "description": "File size in bytes."
+        },
+        "uploadedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the admin who uploaded or registered the asset."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether the asset metadata is publicly readable."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "publicId",
+        "secureUrl",
+        "resourceType",
+        "format",
+        "category",
+        "title",
+        "altText",
+        "width",
+        "height",
+        "bytes",
+        "uploadedByUid",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SectionAssignment": {
+      "title": "SectionAssignment",
+      "description": "Mapping between a landing page media slot and an assigned Cloudinary MediaAsset.",
+      "type": "object",
+      "properties": {
+        "slotId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique identifier of the landing page media slot."
+        },
+        "sectionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Landing page section ID."
+        },
+        "sectionName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Human-readable landing page section name."
+        },
+        "slotLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Human-readable slot label."
+        },
+        "expectedType": {
+          "type": "string",
+          "enum": ["image", "video", "any"],
+          "description": "Expected media resource type for this slot."
+        },
+        "recommendedCategory": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Recommended media library category for this slot."
+        },
+        "assignedAssetId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "description": "ID of the assigned MediaAsset document, or empty string if unassigned."
+        },
+        "publicId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Cloudinary public_id of the assigned asset, or empty string."
+        },
+        "secureUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000,
+          "description": "Cloudinary secure_url of the assigned asset, or empty string."
+        },
+        "posterUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000,
+          "description": "Optional poster image URL for video slots."
+        },
+        "resourceType": {
+          "type": "string",
+          "enum": ["image", "video", "none"],
+          "description": "Resource type of the currently assigned asset."
+        },
+        "assetTitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Title of the assigned asset."
+        },
+        "visible": {
+          "type": "boolean",
+          "description": "Controls whether this slot's media is visible on the public landing page."
+        },
+        "displayOrder": {
+          "type": "number",
+          "description": "Numeric display order within the section."
+        },
+        "focalPosition": {
+          "type": "string",
+          "enum": ["center", "top", "top-center", "bottom", "left", "right"],
+          "maxLength": 24,
+          "description": "Optional CSS object-position focal point for rendering the visual."
+        },
+        "objectFit": {
+          "type": "string",
+          "enum": ["cover", "contain"],
+          "maxLength": 16,
+          "description": "Optional CSS object-fit mode (cover or contain)."
+        },
+        "altText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Optional accessible alt text override for this website slot."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin UID who last updated this assignment."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "slotId",
+        "sectionId",
+        "sectionName",
+        "slotLabel",
+        "expectedType",
+        "recommendedCategory",
+        "assignedAssetId",
+        "publicId",
+        "secureUrl",
+        "posterUrl",
+        "resourceType",
+        "assetTitle",
+        "visible",
+        "displayOrder",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CourseNotificationsSetting": {
+      "title": "CourseNotificationsSetting",
+      "description": "Configuration and managed recipient list for landing page course access social-proof notifications.",
+      "type": "object",
+      "properties": {
+        "settingId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique identifier for the site setting document."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Controls whether floating course access notifications are active on the landing page."
+        },
+        "intervalSeconds": {
+          "type": "number",
+          "description": "Seconds between displaying consecutive course access notifications (3 to 60)."
+        },
+        "displayDurationSeconds": {
+          "type": "number",
+          "description": "Approximate seconds each notification stays visible before fading out."
+        },
+        "recipientNames": {
+          "type": "array",
+          "description": "Bounded list (max 200) of course recipient names rotated in shuffled cycles."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin UID who last updated the notification settings."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "settingId",
+        "enabled",
+        "intervalSeconds",
+        "displayDurationSeconds",
+        "recipientNames",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LandingCopyOverride": {
+      "title": "LandingCopyOverride",
+      "description": "Admin-edited text override for a specific write-up field on the public landing page.",
+      "type": "object",
+      "properties": {
+        "fieldKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique identifier matching the landing page copy field registry."
+        },
+        "sectionId": {
+          "type": "string",
+          "enum": [
+            "header",
+            "hero",
+            "problem",
+            "solution",
+            "proof",
+            "pricing",
+            "faq",
+            "final-cta",
+            "footer"
+          ],
+          "description": "Landing page section that owns this text field."
+        },
+        "value": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4000,
+          "description": "Customized text content published by the administrator."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Marks the text override as readable by public landing page visitors."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin UID who last updated this landing page text override."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "fieldKey",
+        "sectionId",
+        "value",
+        "isPublic",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Administrator registry keyed by UID."
+    },
+    "/mediaAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Central media library metadata for uploaded Cloudinary assets."
+    },
+    "/sectionAssignments/{slotId}": {
+      "schema": { "$ref": "#/entities/SectionAssignment" },
+      "description": "Landing page section media assignments and visibility controls."
+    },
+    "/siteSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/CourseNotificationsSetting" },
+      "description": "Public site configuration documents managed by administrators, including Course Access Notifications."
+    },
+    "/landingCopyOverrides/{fieldKey}": {
+      "schema": { "$ref": "#/entities/LandingCopyOverride" },
+      "description": "Admin-managed text overrides for every write-up across all landing page sections."
+    }
+  }
+}

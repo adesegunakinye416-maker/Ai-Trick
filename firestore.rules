@@ -1,0 +1,446 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global Safety Net (Default-Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'statuspilot.dev@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidMediaCategory(cat) {
+      return cat is string && cat.size() <= 80 && cat in [
+        'Hero Video',
+        'Hero Poster',
+        'AI Discovery Images',
+        'AI Video Examples',
+        'AI Image Examples',
+        'Animation Examples',
+        'AI Advertisement Examples',
+        'Telegram Screenshots',
+        'Student Feedback',
+        'Student Creations',
+        'General Website Media'
+      ];
+    }
+
+    function isValidAdminRecord(data, adminUid) {
+      return data.keys().hasAll(['uid', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'createdAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.uid == adminUid &&
+        data.role is string && data.role.size() <= 16 && data.role == 'admin' &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMediaAsset(data, assetId) {
+      return data.keys().hasAll([
+          'id',
+          'publicId',
+          'secureUrl',
+          'resourceType',
+          'format',
+          'category',
+          'title',
+          'altText',
+          'width',
+          'height',
+          'bytes',
+          'uploadedByUid',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'publicId',
+          'secureUrl',
+          'resourceType',
+          'format',
+          'category',
+          'title',
+          'altText',
+          'width',
+          'height',
+          'bytes',
+          'uploadedByUid',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.id == assetId &&
+        data.publicId is string && data.publicId.size() >= 1 && data.publicId.size() <= 300 &&
+        data.secureUrl is string && data.secureUrl.size() >= 8 && data.secureUrl.size() <= 1000 &&
+        data.secureUrl.matches('^https://.*$') &&
+        data.resourceType is string && data.resourceType.size() <= 16 &&
+        data.resourceType in ['image', 'video'] &&
+        data.format is string && data.format.size() >= 1 && data.format.size() <= 24 &&
+        isValidMediaCategory(data.category) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.altText is string && data.altText.size() <= 300 &&
+        data.width is number && data.width >= 0 && data.width <= 20000 &&
+        data.height is number && data.height >= 0 && data.height <= 20000 &&
+        data.bytes is number && data.bytes >= 0 && data.bytes <= 500000000 &&
+        data.uploadedByUid is string && data.uploadedByUid.size() >= 1 && data.uploadedByUid.size() <= 128 &&
+        data.uploadedByUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.isPublic is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSectionAssignment(data, slotId) {
+      return data.keys().hasAll([
+          'slotId',
+          'sectionId',
+          'sectionName',
+          'slotLabel',
+          'expectedType',
+          'recommendedCategory',
+          'assignedAssetId',
+          'publicId',
+          'secureUrl',
+          'posterUrl',
+          'resourceType',
+          'assetTitle',
+          'visible',
+          'displayOrder',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'slotId',
+          'sectionId',
+          'sectionName',
+          'slotLabel',
+          'expectedType',
+          'recommendedCategory',
+          'assignedAssetId',
+          'publicId',
+          'secureUrl',
+          'posterUrl',
+          'resourceType',
+          'assetTitle',
+          'visible',
+          'displayOrder',
+          'focalPosition',
+          'objectFit',
+          'altText',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.slotId is string && data.slotId.size() >= 1 && data.slotId.size() <= 128 &&
+        data.slotId == slotId &&
+        data.sectionId is string && data.sectionId.size() >= 1 && data.sectionId.size() <= 100 &&
+        data.sectionName is string && data.sectionName.size() >= 1 && data.sectionName.size() <= 120 &&
+        data.slotLabel is string && data.slotLabel.size() >= 1 && data.slotLabel.size() <= 160 &&
+        data.expectedType is string && data.expectedType.size() <= 16 &&
+        data.expectedType in ['image', 'video', 'any'] &&
+        data.recommendedCategory is string && data.recommendedCategory.size() >= 1 && data.recommendedCategory.size() <= 80 &&
+        data.assignedAssetId is string && data.assignedAssetId.size() <= 128 &&
+        data.publicId is string && data.publicId.size() <= 300 &&
+        data.secureUrl is string && data.secureUrl.size() <= 1000 &&
+        (data.secureUrl.size() == 0 || data.secureUrl.matches('^https://.*$')) &&
+        data.posterUrl is string && data.posterUrl.size() <= 1000 &&
+        (data.posterUrl.size() == 0 || data.posterUrl.matches('^https://.*$')) &&
+        data.resourceType is string && data.resourceType.size() <= 16 &&
+        data.resourceType in ['image', 'video', 'none'] &&
+        data.assetTitle is string && data.assetTitle.size() <= 160 &&
+        data.visible is bool &&
+        data.displayOrder is number && data.displayOrder >= 0 && data.displayOrder <= 1000 &&
+        (!('focalPosition' in data) || (data.focalPosition is string && data.focalPosition.size() <= 24 && data.focalPosition in ['center', 'top', 'top-center', 'bottom', 'left', 'right'])) &&
+        (!('objectFit' in data) || (data.objectFit is string && data.objectFit.size() <= 16 && data.objectFit in ['cover', 'contain'])) &&
+        (!('altText' in data) || (data.altText is string && data.altText.size() <= 300)) &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.updatedByUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCourseNotificationsSetting(data, settingId) {
+      return data.keys().hasAll([
+          'settingId',
+          'enabled',
+          'intervalSeconds',
+          'displayDurationSeconds',
+          'recipientNames',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'settingId',
+          'enabled',
+          'intervalSeconds',
+          'displayDurationSeconds',
+          'recipientNames',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.settingId is string && data.settingId.size() >= 1 && data.settingId.size() <= 128 &&
+        data.settingId == settingId &&
+        data.enabled is bool &&
+        data.intervalSeconds is number && data.intervalSeconds >= 3 && data.intervalSeconds <= 60 &&
+        data.displayDurationSeconds is number && data.displayDurationSeconds >= 2 && data.displayDurationSeconds <= 15 &&
+        data.displayDurationSeconds < data.intervalSeconds &&
+        data.recipientNames is list && data.recipientNames.size() <= 200 &&
+        (data.recipientNames.size() == 0 || (
+          data.recipientNames[0] is string &&
+          data.recipientNames[0].size() >= 1 &&
+          data.recipientNames[0].size() <= 80
+        )) &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.updatedByUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLandingCopyOverride(data, fieldKey) {
+      return data.keys().hasAll([
+          'fieldKey',
+          'sectionId',
+          'value',
+          'isPublic',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'fieldKey',
+          'sectionId',
+          'value',
+          'isPublic',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.fieldKey is string && data.fieldKey.size() >= 1 && data.fieldKey.size() <= 128 &&
+        data.fieldKey == fieldKey &&
+        data.sectionId is string && data.sectionId.size() <= 32 &&
+        data.sectionId in [
+          'header',
+          'hero',
+          'problem',
+          'solution',
+          'proof',
+          'pricing',
+          'faq',
+          'final-cta',
+          'footer'
+        ] &&
+        data.value is string && data.value.size() <= 4000 &&
+        data.isPublic is bool && data.isPublic == true &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.updatedByUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Collection 1: /admins/{adminUid}
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if false;
+      allow create: if isBootstrappedAdmin() &&
+        isValidId(adminUid) &&
+        isValidAdminRecord(incoming(), adminUid) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Collection 2: /mediaAssets/{assetId}
+    match /mediaAssets/{assetId} {
+      allow get: if isValidId(assetId) && (isAdmin() || (resource != null && existing().isPublic == true));
+      allow list: if isAdmin() || existing().isPublic == true;
+
+      allow create: if isAdmin() &&
+        isValidId(assetId) &&
+        isValidMediaAsset(incoming(), assetId) &&
+        incoming().uploadedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(assetId) &&
+        isValidMediaAsset(incoming(), assetId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().uploadedByUid == existing().uploadedByUid &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Update asset metadata (title, category, altText, isPublic)
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'category',
+            'altText',
+            'isPublic',
+            'updatedAt'
+          ]) ||
+          // Action 2: Replace underlying Cloudinary file in-place
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'publicId',
+            'secureUrl',
+            'resourceType',
+            'format',
+            'width',
+            'height',
+            'bytes',
+            'title',
+            'altText',
+            'category',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isAdmin() && isValidId(assetId);
+    }
+
+    // Collection 3: /sectionAssignments/{slotId}
+    match /sectionAssignments/{slotId} {
+      allow get: if isValidId(slotId) && (isAdmin() || (resource != null && existing().visible == true));
+      allow list: if isAdmin() || existing().visible == true;
+
+      allow create: if isAdmin() &&
+        isValidId(slotId) &&
+        isValidSectionAssignment(incoming(), slotId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(slotId) &&
+        isValidSectionAssignment(incoming(), slotId) &&
+        incoming().slotId == existing().slotId &&
+        incoming().sectionId == existing().sectionId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Assign, replace, or remove an asset on a slot (with slot metadata and presentation settings)
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'sectionName',
+            'slotLabel',
+            'expectedType',
+            'recommendedCategory',
+            'assignedAssetId',
+            'publicId',
+            'secureUrl',
+            'posterUrl',
+            'resourceType',
+            'assetTitle',
+            'visible',
+            'displayOrder',
+            'focalPosition',
+            'objectFit',
+            'altText',
+            'updatedByUid',
+            'updatedAt'
+          ]) ||
+          // Action 2: Toggle visibility, reorder slot, or update presentation settings
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'sectionName',
+            'slotLabel',
+            'expectedType',
+            'recommendedCategory',
+            'posterUrl',
+            'visible',
+            'displayOrder',
+            'focalPosition',
+            'objectFit',
+            'altText',
+            'updatedByUid',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isAdmin() && isValidId(slotId);
+    }
+
+    // Collection 4: /siteSettings/{settingId}
+    match /siteSettings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(settingId) &&
+        isValidCourseNotificationsSetting(incoming(), settingId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(settingId) &&
+        isValidCourseNotificationsSetting(incoming(), settingId) &&
+        incoming().settingId == existing().settingId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'enabled',
+          'intervalSeconds',
+          'displayDurationSeconds',
+          'recipientNames',
+          'updatedByUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // Collection 5: /landingCopyOverrides/{fieldKey}
+    match /landingCopyOverrides/{fieldKey} {
+      allow get: if isValidId(fieldKey) && (isAdmin() || (resource != null && existing().isPublic == true));
+      allow list: if isAdmin() || existing().isPublic == true;
+
+      allow create: if isAdmin() &&
+        isValidId(fieldKey) &&
+        isValidLandingCopyOverride(incoming(), fieldKey) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(fieldKey) &&
+        isValidLandingCopyOverride(incoming(), fieldKey) &&
+        incoming().fieldKey == existing().fieldKey &&
+        incoming().sectionId == existing().sectionId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'value',
+          'updatedByUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(fieldKey);
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Weekly AI Tools",
+  "description": "A private Telegram membership offering curated AI tools, creative techniques, practical tutorials, guides, and weekly discoveries for a one-time ₦2,000 payment.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

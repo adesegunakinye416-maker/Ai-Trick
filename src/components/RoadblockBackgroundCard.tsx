@@ -1,0 +1,201 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ProblemPoint, splitHighlightedTitle } from '../data/landingContent';
+import {
+  SectionAssignmentRecord,
+  getOptimizedCloudinaryUrl,
+  getCloudinaryResponsiveImageAttrs,
+  getCloudinaryVideoPosterUrl,
+} from '../utils/mediaLibrary';
+import { resolveSlotPresentation } from '../utils/websiteMediaManager';
+import { ViewportVideo } from './ViewportVideo';
+
+export interface RoadblockBackgroundCardProps {
+  point: ProblemPoint;
+  assignment?: SectionAssignmentRecord | null;
+}
+
+export const RoadblockBackgroundCard: React.FC<RoadblockBackgroundCardProps> = React.memo(({
+  point,
+  assignment,
+}) => {
+  const cardRef = useRef<HTMLElement | null>(null);
+  const [hasEntered, setHasEntered] = useState(false);
+  const [mediaLoadError, setMediaLoadError] = useState(false);
+
+  useEffect(() => {
+    setMediaLoadError(false);
+  }, [assignment?.secureUrl, assignment?.resourceType]);
+
+  useEffect(() => {
+    const node = cardRef.current;
+    if (!node) return;
+
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      setHasEntered(true);
+      return;
+    }
+
+    if (typeof IntersectionObserver === 'undefined') {
+      setHasEntered(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            setHasEntered(true);
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      {
+        threshold: 0.14,
+        rootMargin: '0px 0px -24px 0px',
+      }
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const hasLiveMedia =
+    Boolean(
+      assignment &&
+        assignment.visible !== false &&
+        assignment.assignedAssetId &&
+        assignment.secureUrl
+    ) && !mediaLoadError;
+
+  const isVideo = Boolean(hasLiveMedia && assignment?.resourceType === 'video');
+  const optimizedUrl =
+    hasLiveMedia && assignment
+      ? getOptimizedCloudinaryUrl(assignment.secureUrl, {
+          width: isVideo ? 720 : 1080,
+          quality: isVideo ? 'auto:eco' : 'auto',
+          resourceType: isVideo ? 'video' : 'image',
+        })
+      : '';
+  const responsiveImage =
+    hasLiveMedia && assignment && !isVideo
+      ? getCloudinaryResponsiveImageAttrs(assignment.secureUrl, {
+          widths: [360, 560, 960],
+          sizes: '(max-width: 768px) 92vw, 48vw',
+        })
+      : null;
+  const optimizedPoster =
+    hasLiveMedia && assignment?.posterUrl
+      ? getOptimizedCloudinaryUrl(assignment.posterUrl, { width: 720 })
+      : isVideo && assignment
+      ? getCloudinaryVideoPosterUrl(assignment.secureUrl, { width: 720 })
+      : '';
+  const presentation = resolveSlotPresentation(assignment, {
+    focalPosition: 'center',
+    objectFit: 'cover',
+    altText: point.title,
+  });
+
+  const isLime = point.accent === 'lime';
+  const accentRuleClass = isLime ? 'bg-[#C8F542]' : 'bg-[#8B5CF6]';
+  const borderAccentClass = isLime
+    ? 'border-[#F5F6F8]/15 hover:border-[#C8F542]/45'
+    : 'border-[#F5F6F8]/15 hover:border-[#8B5CF6]/45';
+  const titleParts = splitHighlightedTitle(point.title, point.highlightText);
+
+  const entranceClass = hasEntered
+    ? 'roadblock-card-entered'
+    : point.entranceDirection === 'left'
+    ? 'roadblock-card-from-left'
+    : 'roadblock-card-from-right';
+
+  return (
+    <article
+      ref={cardRef}
+      id={point.id}
+      data-slot-id={point.slotId}
+      data-entrance-direction={point.entranceDirection}
+      data-entered={hasEntered ? 'true' : 'false'}
+      data-has-background-image={hasLiveMedia && Boolean(optimizedUrl) ? 'true' : 'false'}
+      className={`roadblock-card-motion relative overflow-hidden rounded-2xl bg-[#121629] border ${borderAccentClass} min-h-[280px] sm:min-h-[320px] lg:min-h-[348px] flex flex-col justify-between shadow-lg ${entranceClass}`}
+    >
+      {/* 1. Full-Bleed Background Media or Atmospheric Editorial Surface */}
+      {hasLiveMedia && assignment && optimizedUrl ? (
+        isVideo ? (
+          <ViewportVideo
+            src={optimizedUrl}
+            posterUrl={optimizedPoster || undefined}
+            alt={presentation.altText}
+            priority="normal"
+            className="absolute inset-0 h-full w-full"
+            mediaClassName={`h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
+            onError={() => setMediaLoadError(true)}
+          />
+        ) : (
+          <img
+            src={responsiveImage?.src || optimizedUrl}
+            srcSet={responsiveImage?.srcSet}
+            sizes={responsiveImage?.sizes}
+            alt={presentation.altText}
+            width={960}
+            height={640}
+            referrerPolicy="no-referrer"
+            loading="lazy"
+            decoding="async"
+            onError={() => setMediaLoadError(true)}
+            className={`absolute inset-0 h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
+          />
+        )
+      ) : (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full overflow-hidden bg-[#13182E]"
+        >
+          {/* Subtle atmospheric lighting & fine architectural grid across the card */}
+          <div
+            className={`absolute inset-0 ${
+              isLime
+                ? 'bg-[radial-gradient(circle_at_82%_18%,rgba(200,245,66,0.16),transparent_56%),radial-gradient(circle_at_14%_26%,rgba(139,92,246,0.12),transparent_60%)]'
+                : 'bg-[radial-gradient(circle_at_82%_18%,rgba(139,92,246,0.22),transparent_56%),radial-gradient(circle_at_14%_26%,rgba(200,245,66,0.10),transparent_60%)]'
+            }`}
+          />
+          <div className="absolute inset-0 opacity-20 bg-[linear-gradient(to_right,rgba(245,246,248,0.08)_1px,transparent_1px),linear-gradient(to_bottom,rgba(245,246,248,0.08)_1px,transparent_1px)] bg-[size:36px_36px]" />
+        </div>
+      )}
+
+      {/* 2. High-Contrast Dark Gradient Scrim for Effortless Headline Legibility */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#050711] via-[#070A16]/86 to-[#070A16]/20"
+      />
+
+      {/* Top breathing space */}
+      <div aria-hidden="true" className="pt-4 sm:pt-5" />
+
+      {/* 3. Bottom-Left Editorial Copy Overlay */}
+      <div className="relative z-10 mt-auto p-5 sm:p-7 lg:p-8 pt-10 sm:pt-14 text-left max-w-xl">
+        <span
+          aria-hidden="true"
+          className={`block h-1 w-9 rounded-full ${accentRuleClass}`}
+        />
+
+        <h3 className="mt-3.5 text-xl sm:text-2xl lg:text-[26px] font-extrabold tracking-tight text-white leading-[1.2] [text-shadow:0_2px_16px_rgba(0,0,0,0.75)] text-balance">
+          {titleParts.before}
+          {titleParts.highlight && (
+            <span className="text-[#C8F542]">{titleParts.highlight}</span>
+          )}
+          {titleParts.after}
+        </h3>
+
+        <p className="mt-3 text-sm sm:text-[15px] text-[#E6EAF4]/92 leading-relaxed [text-shadow:0_1px_10px_rgba(0,0,0,0.65)]">
+          {point.description}
+        </p>
+      </div>
+    </article>
+  );
+});
+
+RoadblockBackgroundCard.displayName = 'RoadblockBackgroundCard';
