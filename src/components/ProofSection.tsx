@@ -308,38 +308,17 @@ const FeedbackScreenshotCard: React.FC<FeedbackCardProps> = ({
                 className="block w-full h-auto"
               />
             ) : (
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenLightbox({
-                    url: fullUrl || optimizedUrl,
-                    title: displayTitle,
-                    caption: featured
-                      ? 'Featured Member Experience'
-                      : 'Member Experience',
-                  })
-                }
-                aria-label={`Inspect ${displayTitle} full size`}
-                className="relative block w-full text-left cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#151515]"
-              >
-                <img
-                  src={responsiveImage?.src || optimizedUrl}
-                  srcSet={responsiveImage?.srcSet}
-                  sizes={responsiveImage?.sizes}
-                  alt={presentation.altText}
-                  referrerPolicy="no-referrer"
-                  loading="lazy"
-                  decoding="async"
-                  onError={() => setMediaLoadError(true)}
-                  className="block w-full h-auto transition-transform duration-700 ease-out group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-3.5 right-3.5 inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#101114]/80 text-[#C8F542] opacity-0 group-hover:opacity-100 transition-opacity duration-200"
-                >
-                  <Expand className="w-4 h-4" />
-                </span>
-              </button>
+              <img
+                src={responsiveImage?.src || optimizedUrl}
+                srcSet={responsiveImage?.srcSet}
+                sizes={responsiveImage?.sizes}
+                alt={presentation.altText}
+                referrerPolicy="no-referrer"
+                loading="lazy"
+                decoding="async"
+                onError={() => setMediaLoadError(true)}
+                className="block w-full h-auto object-contain"
+              />
             )}
           </div>
 
@@ -550,7 +529,7 @@ const CreationShowcaseCard: React.FC<CreationShowcaseCardProps> = ({
             loading="lazy"
             decoding="async"
             onError={() => setMediaLoadError(true)}
-            className={`absolute inset-0 h-full w-full ${presentation.fitClass} ${presentation.focalClass} transition-transform duration-700 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100`}
+            className="absolute inset-0 h-full w-full object-contain object-center"
           />
         )
       ) : (
@@ -607,7 +586,7 @@ const CreationShowcaseCard: React.FC<CreationShowcaseCardProps> = ({
             </button>
           )}
 
-          {hasLiveVisual ? (
+          {hasLiveVisual && isVideo ? (
             <button
               type="button"
               onClick={() =>
@@ -615,7 +594,7 @@ const CreationShowcaseCard: React.FC<CreationShowcaseCardProps> = ({
                   url: fullUrl || optimizedUrl,
                   title: displayTitle,
                   caption: categoryLabel,
-                  resourceType: isVideo ? 'video' : 'image',
+                  resourceType: 'video',
                 })
               }
               aria-label={`Watch ${displayTitle} in full screen`}
@@ -623,12 +602,12 @@ const CreationShowcaseCard: React.FC<CreationShowcaseCardProps> = ({
             >
               <Expand className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
-          ) : (
+          ) : !hasLiveVisual ? (
             <span className="inline-flex items-center gap-1 text-[10px] font-mono-num uppercase tracking-wider text-[#555555] shrink-0">
               <Play className="w-2.5 h-2.5 fill-current text-[#151515]" aria-hidden="true" />
               <span>16:9</span>
             </span>
-          )}
+          ) : null}
         </div>
       </div>
 
@@ -752,38 +731,19 @@ const TelegramDeviceFrame: React.FC<TelegramDeviceFrameProps> = ({
                 className={`block h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
               />
             ) : (
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenLightbox({
-                    url: fullUrl || optimizedUrl,
-                    title: displayTitle,
-                    caption: `Telegram Channel · ${caption}`,
-                  })
-                }
-                aria-label={`Inspect ${displayTitle} full size`}
-                className="group relative block h-full w-full text-left cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C8F542]"
-              >
-                <img
-                  src={responsiveImage?.src || optimizedUrl}
-                  srcSet={responsiveImage?.srcSet}
-                  sizes={responsiveImage?.sizes}
-                  alt={presentation.altText}
-                  width={360}
-                  height={600}
-                  referrerPolicy="no-referrer"
-                  loading="lazy"
-                  decoding="async"
-                  onError={() => setMediaLoadError(true)}
-                  className={`block h-full w-full ${presentation.fitClass} ${presentation.focalClass} transition-transform duration-500 ease-out group-hover:scale-[1.02] motion-reduce:transition-none`}
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-3 right-3 inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#101114]/80 text-[#C8F542] opacity-0 group-hover:opacity-100 transition-opacity duration-200"
-                >
-                  <Expand className="w-3.5 h-3.5" />
-                </span>
-              </button>
+              <img
+                src={responsiveImage?.src || optimizedUrl}
+                srcSet={responsiveImage?.srcSet}
+                sizes={responsiveImage?.sizes}
+                alt={presentation.altText}
+                width={360}
+                height={600}
+                referrerPolicy="no-referrer"
+                loading="lazy"
+                decoding="async"
+                onError={() => setMediaLoadError(true)}
+                className="block w-full h-auto max-h-[540px] object-contain"
+              />
             )
           ) : (
             <div
@@ -930,24 +890,36 @@ export const ProofSection: React.FC<ProofSectionProps> = React.memo(({
     buildDualMarqueeRows(horizontalCreationItems, 4);
 
   // Block 02 items: Member Experiences / Student Proofs (unified vertical layout)
+  const canonicalFeedbackFallbackOrder: Record<string, number> = {
+    'proof-feedback-1': 7,
+    'proof-feedback-2': 8,
+    'proof-experience-1': 9,
+    'proof-experience-2': 10,
+  };
+
   const allFeedbackItems = [
     ...copy.studentFeedback.slots
       .filter((slot) => assignments[slot.slotId]?.visible !== false)
-      .map((slot) => ({
+      .map((slot, idx) => ({
         key: slot.id,
         slotId: slot.slotId,
         assignment: assignments[slot.slotId],
+        fallbackOrder: canonicalFeedbackFallbackOrder[slot.slotId] ?? 7 + idx,
         title: slot.label,
         hasCustomTitle: slot.hasCustomLabel,
         badgeLabel: slot.badgeLabel,
         placeholderNote: slot.spec,
         featured: slot.featured,
       })),
-    ...dynamicFeedbackRecords.map((rec) => ({
+    ...dynamicFeedbackRecords.map((rec, idx) => ({
       key: rec.slotId,
       slotId: rec.slotId,
       assignment: rec,
-      title: rec.assetTitle || rec.slotLabel,
+      fallbackOrder: 11 + idx,
+      title: resolveCleanDisplayTitle(
+        rec.assetTitle,
+        rec.slotLabel || `Member Experience ${idx + 5}`
+      ),
       hasCustomTitle: Boolean(rec.assetTitle && rec.assetTitle.trim()),
       badgeLabel:
         rec.altText &&
@@ -960,8 +932,8 @@ export const ProofSection: React.FC<ProofSectionProps> = React.memo(({
       featured: false,
     })),
   ].sort((a, b) => {
-    const orderA = a.assignment?.displayOrder ?? 999;
-    const orderB = b.assignment?.displayOrder ?? 999;
+    const orderA = a.assignment?.displayOrder ?? a.fallbackOrder;
+    const orderB = b.assignment?.displayOrder ?? b.fallbackOrder;
     return orderA - orderB;
   });
 

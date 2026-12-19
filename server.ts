@@ -53,6 +53,11 @@ import {
   type LandingCopyPayload,
   validateLandingCopyPayload,
 } from './src/utils/landingCopy.ts';
+import {
+  DEFAULT_PAGE_LAYOUT_PAYLOAD,
+  type PageLayoutPayload,
+  validatePageLayoutPayload,
+} from './src/utils/pageBuilder.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -65,7 +70,12 @@ const landingCopyOverridesPath = path.resolve(
   __dirname,
   'landing-copy-overrides.json'
 );
+const pageLayoutConfigPath = path.resolve(__dirname, 'page-layout.json');
 const visitorOfferStorePath = path.resolve(__dirname, 'visitor-offers.json');
+const sectionAssignmentsCachePath = path.resolve(
+  __dirname,
+  'section-assignments-cache.json'
+);
 
 // Temporary disk staging directory for resilient micro-chunk video/media uploads
 const STAGING_UPLOAD_DIR = path.join(os.tmpdir(), 'wat-cloudinary-uploads');
@@ -488,18 +498,167 @@ function loadPersistedLandingCopyPayload(): LandingCopyPayload {
 let currentLandingCopyPayload: LandingCopyPayload =
   loadPersistedLandingCopyPayload();
 
+function loadPersistedPageLayoutPayload(): PageLayoutPayload {
+  if (fs.existsSync(pageLayoutConfigPath)) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(pageLayoutConfigPath, 'utf8'));
+      const { sanitized } = validatePageLayoutPayload(raw);
+      return sanitized;
+    } catch {
+      return DEFAULT_PAGE_LAYOUT_PAYLOAD;
+    }
+  }
+  return DEFAULT_PAGE_LAYOUT_PAYLOAD;
+}
+
+let currentPageLayoutPayload: PageLayoutPayload =
+  loadPersistedPageLayoutPayload();
+
 // Read Firebase project ID from firebase-applet-config.json for verifyIdToken(token)
 const firebaseConfigPath = path.resolve(__dirname, 'firebase-applet-config.json');
 let firebaseProjectId = '';
+let firebaseApiKey = '';
+let firebaseDatabaseId = '(default)';
 if (fs.existsSync(firebaseConfigPath)) {
   try {
     const parsed = JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf8'));
     if (parsed.projectId && parsed.projectId !== 'remixed-project-id') {
       firebaseProjectId = parsed.projectId;
     }
+    if (typeof parsed.apiKey === 'string') {
+      firebaseApiKey = parsed.apiKey;
+    }
+    if (typeof parsed.firestoreDatabaseId === 'string' && parsed.firestoreDatabaseId) {
+      firebaseDatabaseId = parsed.firestoreDatabaseId;
+    }
   } catch (err) {
     console.error('Failed to parse firebase-applet-config.json:', err);
   }
+}
+
+interface CachedSectionAssignmentsPayload {
+  assignments: Record<string, Record<string, unknown>>;
+  fetchedAt: number;
+}
+
+function decodeFirestoreRestValue(val: Record<string, unknown> | undefined): unknown {
+  if (!val || typeof val !== 'object') return undefined;
+  if ('stringValue' in val) return val.stringValue;
+  if ('booleanValue' in val) return Boolean(val.booleanValue);
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  if ('timestampValue' in val) return val.timestampValue;
+  if ('nullValue' in val) return null;
+  return undefined;
+}
+
+function loadPersistedSectionAssignmentsCache(): CachedSectionAssignmentsPayload {
+  if (fs.existsSync(sectionAssignmentsCachePath)) {
+    try {
+      const raw = JSON.parse(
+        fs.readFileSync(sectionAssignmentsCachePath, 'utf8')
+      ) as CachedSectionAssignmentsPayload;
+      if (raw && typeof raw.assignments === 'object' && raw.assignments !== null) {
+        return {
+          assignments: raw.assignments,
+          fetchedAt: typeof raw.fetchedAt === 'number' ? raw.fetchedAt : 0,
+        };
+      }
+    } catch {
+      // ignore invalid cache file
+    }
+  }
+  return { assignments: {}, fetchedAt: 0 };
+}
+
+let cachedSectionAssignments: CachedSectionAssignmentsPayload =
+  loadPersistedSectionAssignmentsCache();
+const SECTION_ASSIGNMENTS_CACHE_TTL_MS = 20_000;
+
+async function refreshPublicSectionAssignments(): Promise<CachedSectionAssignmentsPayload> {
+  if (!firebaseProjectId || !firebaseApiKey) {
+    return cachedSectionAssignments;
+  }
+
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseProjectId
+  )}/databases/${encodeURIComponent(firebaseDatabaseId)}/documents:runQuery?key=${encodeURIComponent(
+    firebaseApiKey
+  )}`;
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'sectionAssignments' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'visible' },
+              op: 'EQUAL',
+              value: { booleanValue: true },
+            },
+          },
+          limit: 250,
+        },
+      }),
+      signal: AbortSignal.timeout(6000),
+    });
+
+    if (!response.ok) {
+      return cachedSectionAssignments;
+    }
+
+    const rows = (await response.json()) as Array<{
+      document?: { fields?: Record<string, Record<string, unknown>> };
+    }>;
+
+    if (!Array.isArray(rows)) {
+      return cachedSectionAssignments;
+    }
+
+    const nextMap: Record<string, Record<string, unknown>> = {};
+    for (const row of rows) {
+      const fields = row.document?.fields;
+      if (!fields) continue;
+      const decoded: Record<string, unknown> = {};
+      for (const [key, rawVal] of Object.entries(fields)) {
+        const val = decodeFirestoreRestValue(rawVal);
+        if (val !== undefined) {
+          decoded[key] = val;
+        }
+      }
+      if (
+        typeof decoded.slotId === 'string' &&
+        decoded.slotId &&
+        decoded.visible !== false &&
+        typeof decoded.secureUrl === 'string' &&
+        decoded.secureUrl.startsWith('https://')
+      ) {
+        nextMap[decoded.slotId] = decoded;
+      }
+    }
+
+    cachedSectionAssignments = {
+      assignments: nextMap,
+      fetchedAt: Date.now(),
+    };
+
+    try {
+      fs.writeFileSync(
+        sectionAssignmentsCachePath,
+        JSON.stringify(cachedSectionAssignments, null, 2),
+        'utf8'
+      );
+    } catch {
+      // ignore disk write failures on read-only systems
+    }
+  } catch {
+    // keep cached assignments when upstream Firestore REST is temporarily offline
+  }
+
+  return cachedSectionAssignments;
 }
 
 const adminApp = firebaseProjectId
@@ -1686,6 +1845,72 @@ async function startServer() {
       }
 
       res.json(currentLandingCopyPayload);
+    }
+  );
+
+  /**
+   * GET /api/page-layout
+   * Returns the drag-and-drop page builder layout, palettes, element toggles, and custom sections.
+   */
+  app.get('/api/page-layout', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+    res.json(currentPageLayoutPayload);
+  });
+
+  /**
+   * GET /api/section-assignments
+   * Returns public visible section media assignments via cached Firestore REST lookup
+   * so mobile visitors receive all live Cloudinary media immediately even if WebChannel fails.
+   */
+  app.get('/api/section-assignments', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+    const forceRefresh = req.query.refresh === '1';
+    const isStale =
+      Date.now() - cachedSectionAssignments.fetchedAt >
+      SECTION_ASSIGNMENTS_CACHE_TTL_MS;
+    if (
+      forceRefresh ||
+      isStale ||
+      Object.keys(cachedSectionAssignments.assignments).length === 0
+    ) {
+      await refreshPublicSectionAssignments();
+    }
+    res.json(cachedSectionAssignments);
+  });
+
+  /**
+   * POST /api/page-layout
+   * Admin-authenticated save of full page builder layout & section customization.
+   */
+  app.post(
+    '/api/page-layout',
+    requireAdminAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const validation = validatePageLayoutPayload(req.body || {});
+      if (!validation.valid) {
+        res.status(400).json({
+          error: validation.errors.join(' '),
+          errors: validation.errors,
+        });
+        return;
+      }
+
+      currentPageLayoutPayload = {
+        sections: validation.sanitized.sections,
+        updatedAt: Date.now(),
+      };
+
+      try {
+        fs.writeFileSync(
+          pageLayoutConfigPath,
+          JSON.stringify(currentPageLayoutPayload, null, 2),
+          'utf8'
+        );
+      } catch {
+        // ignore write errors on read-only filesystems
+      }
+
+      res.json(currentPageLayoutPayload);
     }
   );
 

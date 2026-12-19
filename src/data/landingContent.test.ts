@@ -5,9 +5,14 @@ import {
   MEMBERSHIP_PRICE_NAIRA,
   HERO_COPY,
   PROBLEM_POINTS,
+  INTRODUCING_WEEKLY_AI_TOOLS_COPY,
   SOLUTION_CARDS,
   PROOF_SECTION_COPY,
   PROOF_CREATION_CATEGORIES,
+  STUDENT_CREATION_CATEGORIES,
+  STUDENT_TESTIMONIAL_CATEGORIES,
+  TELEGRAM_PROOF_CATEGORIES,
+  WHO_ITS_FOR_COPY,
   PROOF_AREAS,
   PROOF_CLOSING_COPY,
   PRICING_SECTION_COPY,
@@ -26,13 +31,19 @@ import {
   splitHighlightedTitle,
 } from './landingContent';
 
-test('PUBLIC_SECTION_ORDER contains ONLY the 7 conversion-focused sections in exact sequence', () => {
-  assert.equal(PUBLIC_SECTION_ORDER.length, 7);
+test('PUBLIC_SECTION_ORDER contains all 13 conversion-focused sections in exact sequence', () => {
+  assert.equal(PUBLIC_SECTION_ORDER.length, 13);
   assert.deepEqual(PUBLIC_SECTION_ORDER, [
     'hero',
+    'ai-visual-showcase',
     'the-problem',
+    'introducing-weekly-ai-tools',
     'the-solution',
-    'testimonials-and-proof',
+    'student-creations',
+    'student-testimonials',
+    'telegram-community-proof',
+    'who-its-for',
+    'what-members-receive',
     'pricing-and-offer',
     'faq',
     'final-cta',
@@ -288,6 +299,21 @@ test('All copy across Hero, Problem, Solution, Proof, Pricing, FAQ, and Final CT
     assert.equal(emojiRegex.test(creation.label), false);
     assert.equal(emojiRegex.test(creation.summary), false);
     assert.equal(emojiRegex.test(creation.useCases), false);
+  }
+  assert.equal(emojiRegex.test(INTRODUCING_WEEKLY_AI_TOOLS_COPY.headline), false);
+  for (const pillar of INTRODUCING_WEEKLY_AI_TOOLS_COPY.pillars) {
+    assert.equal(emojiRegex.test(pillar.title), false);
+    assert.equal(emojiRegex.test(pillar.description), false);
+  }
+  assert.equal(emojiRegex.test(PROOF_AREAS.studentCreations.title), false);
+  assert.equal(emojiRegex.test(PROOF_AREAS.studentCreations.description), false);
+  assert.equal(STUDENT_CREATION_CATEGORIES.length, 4);
+  assert.equal(STUDENT_TESTIMONIAL_CATEGORIES.length, 4);
+  assert.equal(TELEGRAM_PROOF_CATEGORIES.length, 4);
+  assert.equal(emojiRegex.test(WHO_ITS_FOR_COPY.headline), false);
+  for (const profile of WHO_ITS_FOR_COPY.profiles) {
+    assert.equal(emojiRegex.test(profile.title), false);
+    assert.equal(emojiRegex.test(profile.description), false);
   }
   for (const faq of FAQ_ITEMS) {
     assert.equal(emojiRegex.test(faq.question), false);

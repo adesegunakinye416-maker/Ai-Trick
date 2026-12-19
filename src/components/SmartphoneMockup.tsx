@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Smartphone, Layers, FileText, Play } from 'lucide-react';
+import { SectionAssignmentRecord } from '../utils/mediaLibrary';
 import {
-  SectionAssignmentRecord,
-  getOptimizedCloudinaryUrl,
-  getCloudinaryVideoPosterUrl,
-} from '../utils/mediaLibrary';
+  buildMediaCandidateUrls,
+  buildPosterCandidateUrls,
+  resolveMockupScreenAssignment,
+} from '../utils/mediaFallback';
+import { resolveSlotPresentation } from '../utils/websiteMediaManager';
 
 export interface SmartphoneMockupProps {
   assignments?: Record<string, SectionAssignmentRecord>;
@@ -24,46 +26,50 @@ const CANONICAL_SCREEN_SLOTS: ScreenSlot[] = [
   {
     id: 'feed-slot',
     slotId: 'mockup-screen-feed',
-    tabLabel: 'Channel Feed Slot',
-    slotTitle: 'Telegram Channel Feed Screenshot Placeholder',
+    tabLabel: 'Channel Feed',
+    slotTitle: 'Telegram Channel Feed',
     slotRatio: '9:16 Mobile Screen Container',
     slotDescription:
-      'Reserved for genuine screenshot of the private Weekly AI Tools Telegram channel feed showing curated posts and pinned navigation.',
-    footerLabel: 'Awaiting genuine Telegram feed capture',
+      'Preview of the private Weekly AI Tools Telegram channel feed showing curated posts and pinned navigation.',
+    footerLabel: 'Awaiting Telegram feed capture',
   },
   {
     id: 'tutorial-slot',
     slotId: 'mockup-screen-tutorial',
-    tabLabel: 'Tutorial Post Slot',
-    slotTitle: 'In-Channel Tutorial & Guide Screenshot Placeholder',
+    tabLabel: 'Tutorial Post',
+    slotTitle: 'In-Channel Tutorial & Guide',
     slotRatio: '9:16 Mobile Screen Container',
     slotDescription:
-      'Reserved for genuine screenshot showing how video walkthroughs and step-by-step instructions appear inside Telegram.',
-    footerLabel: 'Awaiting genuine tutorial post capture',
+      'Preview showing how video walkthroughs and step-by-step instructions appear inside Telegram.',
+    footerLabel: 'Awaiting tutorial post capture',
   },
   {
     id: 'discovery-slot',
     slotId: 'mockup-screen-discovery',
-    tabLabel: 'Weekly Discovery Slot',
-    slotTitle: 'Weekly AI Discovery Screenshot Placeholder',
+    tabLabel: 'Weekly Discovery',
+    slotTitle: 'Weekly AI Discovery Post',
     slotRatio: '9:16 Mobile Screen Container',
     slotDescription:
-      'Reserved for genuine screenshot of a weekly discovery release post inside the private Telegram channel.',
-    footerLabel: 'Awaiting genuine weekly drop capture',
+      'Preview of a weekly discovery release post inside the private Telegram channel.',
+    footerLabel: 'Awaiting weekly drop capture',
   },
 ];
 
 export const SmartphoneMockup: React.FC<SmartphoneMockupProps> = ({
   assignments = {},
 }) => {
+  const [failedSlots, setFailedSlots] = useState<Set<string>>(() => new Set());
+  const [candidateIndex, setCandidateIndex] = useState(0);
+
   // Include any dynamic carousel screens added in the Admin Dashboard
   const dynamicSlots: ScreenSlot[] = Object.values(assignments)
     .filter(
       (rec) =>
         rec.slotId.startsWith('mockup-screen-extra-') &&
-        rec.visible &&
+        rec.visible !== false &&
         rec.assignedAssetId &&
-        rec.secureUrl
+        rec.secureUrl &&
+        !failedSlots.has(rec.slotId)
     )
     .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0))
     .map((rec, idx) => ({
@@ -82,23 +88,84 @@ export const SmartphoneMockup: React.FC<SmartphoneMockupProps> = ({
   const [activeSlotId, setActiveSlotId] = useState<string>(
     allScreenSlots[0].id
   );
-  const activeSlot =
-    allScreenSlots.find((s) => s.id === activeSlotId) || allScreenSlots[0];
+  const activeSlotIndex = Math.max(
+    0,
+    allScreenSlots.findIndex((s) => s.id === activeSlotId)
+  );
+  const activeSlot = allScreenSlots[activeSlotIndex] || allScreenSlots[0];
 
-  const liveAssignment = assignments[activeSlot.slotId];
+  const liveAssignment = useMemo(() => {
+    if (activeSlot.slotId.startsWith('mockup-screen-extra-')) {
+      const rec = assignments[activeSlot.slotId];
+      if (rec && !failedSlots.has(rec.slotId)) return rec;
+      return undefined;
+    }
+    return resolveMockupScreenAssignment(
+      activeSlot.slotId,
+      activeSlotIndex,
+      assignments,
+      failedSlots
+    );
+  }, [activeSlot.slotId, activeSlotIndex, assignments, failedSlots]);
+
+  const isVideo = liveAssignment?.resourceType === 'video';
+  const mediaCandidates = useMemo(
+    () =>
+      buildMediaCandidateUrls(liveAssignment, {
+        primaryWidth: isVideo ? 640 : 800,
+        fallbackWidths: isVideo ? [720, 540] : [640, 480],
+        quality: isVideo ? 'auto:eco' : 'auto',
+        resourceType: isVideo ? 'video' : 'image',
+      }),
+    [liveAssignment, isVideo]
+  );
+  const posterCandidates = useMemo(
+    () =>
+      isVideo && liveAssignment
+        ? buildPosterCandidateUrls(liveAssignment, null, 640)
+        : [],
+    [isVideo, liveAssignment]
+  );
+
+  useEffect(() => {
+    setCandidateIndex(0);
+  }, [activeSlot.id, liveAssignment?.secureUrl]);
+
+  const activeMediaUrl = mediaCandidates[candidateIndex];
   const hasLiveScreenshot = Boolean(
     liveAssignment &&
-      liveAssignment.visible &&
+      liveAssignment.visible !== false &&
       liveAssignment.assignedAssetId &&
-      liveAssignment.secureUrl
+      liveAssignment.secureUrl &&
+      activeMediaUrl
   );
+
+  const handleMediaError = () => {
+    if (candidateIndex + 1 < mediaCandidates.length) {
+      setCandidateIndex((idx) => idx + 1);
+      return;
+    }
+    if (liveAssignment?.slotId) {
+      setFailedSlots((prev) => {
+        const next = new Set(prev);
+        next.add(liveAssignment.slotId);
+        return next;
+      });
+    }
+  };
+
+  const presentation = resolveSlotPresentation(liveAssignment, {
+    focalPosition: 'center',
+    objectFit: 'contain',
+    altText: liveAssignment?.assetTitle || activeSlot.slotTitle,
+  });
 
   return (
     <div className="flex flex-col items-center">
       {/* Interactive screen slot selector */}
       <div
         role="tablist"
-        aria-label="Smartphone mockup screen placeholder slots"
+        aria-label="Smartphone mockup screen slots"
         className="mb-5 flex flex-wrap items-center justify-center gap-1.5 rounded-xl bg-[#101323] p-1.5 border border-[#101323]/15"
       >
         {allScreenSlots.map((slot) => {
@@ -159,7 +226,7 @@ export const SmartphoneMockup: React.FC<SmartphoneMockupProps> = ({
                     Weekly AI Tools
                   </p>
                   <p className="text-[11px] text-[#9BA3B8]">
-                    Private Telegram Channel · Mockup Frame
+                    Private Telegram Channel
                   </p>
                 </div>
                 <Smartphone
@@ -170,34 +237,30 @@ export const SmartphoneMockup: React.FC<SmartphoneMockupProps> = ({
             </div>
 
             {/* Central Screen Body: Either live assigned Telegram screenshot or structured placeholder */}
-            {hasLiveScreenshot && liveAssignment ? (
-              <div className="relative z-10 flex-1 overflow-hidden bg-[#0C0E1B] flex items-center justify-center">
-                {liveAssignment.resourceType === 'video' ? (
+            {hasLiveScreenshot && liveAssignment && activeMediaUrl ? (
+              <div
+                data-slot-id={liveAssignment.slotId}
+                data-media-state="live-cloudinary"
+                className="relative z-10 flex-1 overflow-hidden bg-[#0C0E1B] flex items-center justify-center"
+              >
+                {isVideo ? (
                   <video
-                    src={
-                      getOptimizedCloudinaryUrl(liveAssignment.secureUrl, {
-                        width: 640,
-                        quality: 'auto:eco',
-                      }) || liveAssignment.secureUrl
-                    }
-                    poster={
-                      getCloudinaryVideoPosterUrl(liveAssignment.secureUrl, {
-                        width: 640,
-                      }) || undefined
-                    }
+                    key={activeMediaUrl}
+                    src={activeMediaUrl}
+                    poster={posterCandidates[0] || undefined}
                     controls
                     playsInline
                     preload="none"
-                    className="h-full w-full object-cover"
+                    onError={handleMediaError}
+                    className={`h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
                   />
                 ) : (
                   <img
-                    src={getOptimizedCloudinaryUrl(liveAssignment.secureUrl, {
-                      width: 800,
-                    })}
-                    alt={liveAssignment.assetTitle || activeSlot.slotTitle}
+                    src={activeMediaUrl}
+                    alt={presentation.altText}
                     referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
+                    onError={handleMediaError}
+                    className={`block w-full h-auto max-h-[540px] ${presentation.fitClass} ${presentation.focalClass}`}
                   />
                 )}
               </div>
@@ -260,7 +323,7 @@ export const SmartphoneMockup: React.FC<SmartphoneMockupProps> = ({
             <div className="relative z-10 border-t border-[#F5F6F8]/10 bg-[#13172B] px-4 py-3 text-center">
               <p className="text-[11px] font-mono-num text-[#9BA3B8] truncate">
                 {hasLiveScreenshot && liveAssignment
-                  ? `Live Screenshot: ${liveAssignment.assetTitle}`
+                  ? `Inside Telegram: ${liveAssignment.assetTitle || activeSlot.slotTitle}`
                   : activeSlot.footerLabel}
               </p>
               <div className="mx-auto mt-2 h-1 w-24 rounded-full bg-[#F5F6F8]/25" />

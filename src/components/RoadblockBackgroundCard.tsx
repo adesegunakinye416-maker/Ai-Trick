@@ -1,11 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ProblemPoint, splitHighlightedTitle } from '../data/landingContent';
 import {
   SectionAssignmentRecord,
-  getOptimizedCloudinaryUrl,
   getCloudinaryResponsiveImageAttrs,
-  getCloudinaryVideoPosterUrl,
 } from '../utils/mediaLibrary';
+import {
+  buildMediaCandidateUrls,
+  buildPosterCandidateUrls,
+} from '../utils/mediaFallback';
 import { resolveSlotPresentation } from '../utils/websiteMediaManager';
 import { ViewportVideo } from './ViewportVideo';
 
@@ -20,9 +22,11 @@ export const RoadblockBackgroundCard: React.FC<RoadblockBackgroundCardProps> = R
 }) => {
   const cardRef = useRef<HTMLElement | null>(null);
   const [hasEntered, setHasEntered] = useState(false);
+  const [candidateIndex, setCandidateIndex] = useState(0);
   const [mediaLoadError, setMediaLoadError] = useState(false);
 
   useEffect(() => {
+    setCandidateIndex(0);
     setMediaLoadError(false);
   }, [assignment?.secureUrl, assignment?.resourceType]);
 
@@ -72,32 +76,47 @@ export const RoadblockBackgroundCard: React.FC<RoadblockBackgroundCardProps> = R
     ) && !mediaLoadError;
 
   const isVideo = Boolean(hasLiveMedia && assignment?.resourceType === 'video');
-  const optimizedUrl =
-    hasLiveMedia && assignment
-      ? getOptimizedCloudinaryUrl(assignment.secureUrl, {
-          width: isVideo ? 720 : 1080,
-          quality: isVideo ? 'auto:eco' : 'auto',
-          resourceType: isVideo ? 'video' : 'image',
-        })
-      : '';
+  const mediaCandidates = useMemo(
+    () =>
+      hasLiveMedia && assignment
+        ? buildMediaCandidateUrls(assignment, {
+            primaryWidth: isVideo ? 720 : 1080,
+            fallbackWidths: isVideo ? [960, 640] : [720, 560],
+            quality: isVideo ? 'auto:eco' : 'auto',
+            resourceType: isVideo ? 'video' : 'image',
+          })
+        : [],
+    [hasLiveMedia, assignment, isVideo]
+  );
+  const activeMediaUrl = mediaCandidates[candidateIndex] || '';
+
   const responsiveImage =
-    hasLiveMedia && assignment && !isVideo
+    hasLiveMedia && assignment && !isVideo && candidateIndex === 0
       ? getCloudinaryResponsiveImageAttrs(assignment.secureUrl, {
           widths: [360, 560, 960],
           sizes: '(max-width: 768px) 92vw, 48vw',
         })
       : null;
-  const optimizedPoster =
-    hasLiveMedia && assignment?.posterUrl
-      ? getOptimizedCloudinaryUrl(assignment.posterUrl, { width: 720 })
-      : isVideo && assignment
-      ? getCloudinaryVideoPosterUrl(assignment.secureUrl, { width: 720 })
-      : '';
+
+  const posterCandidates = useMemo(
+    () => (isVideo && assignment ? buildPosterCandidateUrls(assignment, null, 720) : []),
+    [isVideo, assignment]
+  );
+  const optimizedPoster = posterCandidates[0] || '';
+
   const presentation = resolveSlotPresentation(assignment, {
     focalPosition: 'center',
     objectFit: 'cover',
     altText: point.title,
   });
+
+  const handleCandidateError = () => {
+    if (candidateIndex + 1 < mediaCandidates.length) {
+      setCandidateIndex((idx) => idx + 1);
+      return;
+    }
+    setMediaLoadError(true);
+  };
 
   const isLime = point.accent === 'lime';
   const accentRuleClass = isLime ? 'bg-[#C8F542]' : 'bg-[#8B5CF6]';
@@ -119,24 +138,25 @@ export const RoadblockBackgroundCard: React.FC<RoadblockBackgroundCardProps> = R
       data-slot-id={point.slotId}
       data-entrance-direction={point.entranceDirection}
       data-entered={hasEntered ? 'true' : 'false'}
-      data-has-background-image={hasLiveMedia && Boolean(optimizedUrl) ? 'true' : 'false'}
+      data-has-background-image={hasLiveMedia && Boolean(activeMediaUrl) ? 'true' : 'false'}
       className={`roadblock-card-motion relative overflow-hidden rounded-2xl bg-[#121629] border ${borderAccentClass} min-h-[280px] sm:min-h-[320px] lg:min-h-[348px] flex flex-col justify-between shadow-lg ${entranceClass}`}
     >
       {/* 1. Full-Bleed Background Media or Atmospheric Editorial Surface */}
-      {hasLiveMedia && assignment && optimizedUrl ? (
+      {hasLiveMedia && assignment && activeMediaUrl ? (
         isVideo ? (
           <ViewportVideo
-            src={optimizedUrl}
+            key={activeMediaUrl}
+            src={activeMediaUrl}
             posterUrl={optimizedPoster || undefined}
             alt={presentation.altText}
             priority="normal"
             className="absolute inset-0 h-full w-full"
             mediaClassName={`h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
-            onError={() => setMediaLoadError(true)}
+            onError={handleCandidateError}
           />
         ) : (
           <img
-            src={responsiveImage?.src || optimizedUrl}
+            src={responsiveImage?.src || activeMediaUrl}
             srcSet={responsiveImage?.srcSet}
             sizes={responsiveImage?.sizes}
             alt={presentation.altText}
@@ -145,7 +165,7 @@ export const RoadblockBackgroundCard: React.FC<RoadblockBackgroundCardProps> = R
             referrerPolicy="no-referrer"
             loading="lazy"
             decoding="async"
-            onError={() => setMediaLoadError(true)}
+            onError={handleCandidateError}
             className={`absolute inset-0 h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
           />
         )

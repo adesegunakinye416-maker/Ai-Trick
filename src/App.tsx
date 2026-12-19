@@ -12,7 +12,7 @@ import React, {
   useCallback,
   useMemo,
 } from 'react';
-import { ArrowUpRight, MessageSquare, ArrowDown, Clock } from 'lucide-react';
+import { ArrowUpRight, MessageSquare, ArrowDown, Check } from 'lucide-react';
 import {
   HERO_COPY,
   FAQ_ITEMS,
@@ -30,6 +30,7 @@ import {
   validateLandingCopyPayload,
 } from './utils/landingCopy';
 import { SectionAssignmentRecord } from './utils/mediaLibrary';
+import { selectDisplayedBrandSlots } from './utils/mediaFallback';
 import {
   DEFAULT_HERO_OFFER_CONFIG,
   HERO_OFFER_STORAGE_KEY,
@@ -45,10 +46,25 @@ import type { VisitorOfferStatus } from './utils/visitorOfferServer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
 import { MediaContainer } from './components/MediaContainer';
+import { UploadableMediaCard } from './components/UploadableMediaCard';
 import { FaqItem } from './components/FaqItem';
 import { Footer } from './components/Footer';
 import { RoadblockBackgroundCard } from './components/RoadblockBackgroundCard';
 import { SolutionSection } from './components/SolutionSection';
+import {
+  EditorialInlineText,
+  EditorialSalesText,
+  EditorialStatementStream,
+} from './components/EditorialSalesText';
+import {
+  composeEditorialStatements,
+  tokenizeEditorialEmphasis,
+} from './utils/editorialTypography';
+import {
+  FINAL_CTA_EDITORIAL_PRESET,
+  HERO_EDITORIAL_PRESET,
+  PROBLEM_EDITORIAL_PRESET,
+} from './utils/editorialPresets';
 import {
   COURSE_NOTIFICATIONS_DOC_ID,
   COURSE_NOTIFICATIONS_STORAGE_KEY,
@@ -57,8 +73,21 @@ import {
   DEFAULT_COURSE_NOTIFICATIONS_CONFIG,
   validateCourseNotificationsConfig,
 } from './utils/courseNotifications';
-import { OfferCountdownGrid } from './components/OfferCountdownGrid';
 import type { CheckoutModalState } from './components/CheckoutVerificationModal';
+import {
+  DynamicBlocksRenderer,
+  CustomPageSection,
+} from './components/DynamicBlocksRenderer';
+import {
+  PAGE_LAYOUT_LOCAL_STORAGE_KEY,
+  PAGE_LAYOUT_UPDATED_EVENT,
+  PageLayoutPayload,
+  PageSectionConfig,
+  getBuiltInSectionStyling,
+  loadInitialPageLayoutPayload,
+  resolvePageSections,
+  validatePageLayoutPayload,
+} from './utils/pageBuilder';
 
 // Code-split heavy Admin CMS, below-fold sections, modals, and floating toast
 // so initial landing-page JS stays lean and loads rapidly on mobile networks.
@@ -67,7 +96,23 @@ const AdminDashboard = lazy(() =>
     default: m.AdminDashboard,
   }))
 );
-const ProofSection = lazy(() => import('./components/ProofSection'));
+const AiVisualShowcaseSection = lazy(
+  () => import('./components/AiVisualShowcaseSection')
+);
+const IntroducingSection = lazy(() => import('./components/IntroducingSection'));
+const StudentCreationsSection = lazy(
+  () => import('./components/StudentCreationsSection')
+);
+const StudentTestimonialsSection = lazy(
+  () => import('./components/StudentTestimonialsSection')
+);
+const TelegramCommunityProofSection = lazy(
+  () => import('./components/TelegramCommunityProofSection')
+);
+const WhoItsForSection = lazy(() => import('./components/WhoItsForSection'));
+const WhatMembersReceiveSection = lazy(
+  () => import('./components/WhatMembersReceiveSection')
+);
 const PricingSection = lazy(() => import('./components/PricingSection'));
 const CheckoutVerificationModal = lazy(() =>
   import('./components/CheckoutVerificationModal').then((m) => ({
@@ -236,6 +281,7 @@ export default function App() {
   >({
     'hero-primary-video': DEFAULT_HERO_VIDEO_RECORD,
   });
+  const [assignmentsLoaded, setAssignmentsLoaded] = useState(false);
 
   const [heroOfferConfig, setHeroOfferConfig] = useState<HeroOfferConfig>(() =>
     loadInitialHeroOfferConfig()
@@ -248,6 +294,9 @@ export default function App() {
 
   const [landingCopyPayload, setLandingCopyPayload] =
     useState<LandingCopyPayload>(() => loadInitialLandingCopyPayload());
+
+  const [pageLayoutPayload, setPageLayoutPayload] =
+    useState<PageLayoutPayload>(() => loadInitialPageLayoutPayload());
 
   const [visitorExpiryTimestampMs, setVisitorExpiryTimestampMs] = useState<
     number | null
@@ -298,7 +347,6 @@ export default function App() {
     null
   );
   const recoveryClaimInFlightRef = useRef(false);
-  const autoOpenedModalForVisitorRef = useRef<string | null>(null);
   const firebaseTokenRef = useRef<string>('');
 
   const applyServerOfferSession = useCallback(
@@ -531,8 +579,8 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Subscribe to visible public section assignments from Firestore (deferred until interaction/idle)
-  // while immediately rendering cached cloud assignments + local admin overrides on first paint.
+  // Load visible public section assignments immediately from cached localStorage,
+  // fast server REST endpoint (/api/section-assignments), and Firestore realtime updates.
   useEffect(() => {
     const readCachedCloudMap = (): Record<string, SectionAssignmentRecord> => {
       try {
@@ -545,6 +593,7 @@ export default function App() {
     };
 
     let cloudMap: Record<string, SectionAssignmentRecord> = readCachedCloudMap();
+    let firestoreSynced = false;
 
     const readRawLocalMap = (): Record<string, SectionAssignmentRecord> => {
       try {
@@ -563,7 +612,7 @@ export default function App() {
         'hero-primary-video': DEFAULT_HERO_VIDEO_RECORD,
       };
 
-      // Apply Firestore visible assignments
+      // Apply cloud visible assignments
       Object.values(cloudMap).forEach((rec) => {
         if (rec && rec.visible !== false && rec.secureUrl) {
           merged[rec.slotId] = rec;
@@ -594,6 +643,9 @@ export default function App() {
     };
 
     mergePublicAssignments();
+    if (Object.keys(cloudMap).length > 0) {
+      setAssignmentsLoaded(true);
+    }
 
     window.addEventListener(
       'weekly-ai-tools-assignments-updated',
@@ -604,26 +656,54 @@ export default function App() {
     let active = true;
     let unsubscribe: (() => void) | null = null;
 
-    const cancelDeferred = runWhenInteractiveOrIdle(() => {
-      Promise.all([import('firebase/firestore'), import('./firebasePublic')])
-        .then(([{ collection, query, where, limit, onSnapshot }, { publicDb }]) => {
-          if (!active) return;
-          const publicQuery = query(
-            collection(publicDb, 'sectionAssignments'),
-            where('visible', '==', true),
-            limit(100)
-          );
+    // 1. Immediate server-cached Firestore snapshot fallback so mobile / restricted connections
+    // receive all live media assets without waiting for Firestore WebChannel.
+    fetch('/api/section-assignments', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data || !data.assignments || firestoreSynced) return;
+        const apiMap = data.assignments as Record<string, SectionAssignmentRecord>;
+        if (Object.keys(apiMap).length > 0) {
+          cloudMap = apiMap;
+          try {
+            window.localStorage.setItem(
+              PUBLIC_ASSIGNMENTS_CACHE_KEY,
+              JSON.stringify(apiMap)
+            );
+          } catch {}
+          mergePublicAssignments();
+        }
+        setAssignmentsLoaded(true);
+      })
+      .catch(() => {
+        if (active) setAssignmentsLoaded(true);
+      });
 
-          unsubscribe = onSnapshot(
-            publicQuery,
-            (snapshot) => {
-              const nextCloud: Record<string, SectionAssignmentRecord> = {};
-              snapshot.forEach((docSnap) => {
-                const data = docSnap.data() as SectionAssignmentRecord;
-                if (data && data.slotId) {
-                  nextCloud[data.slotId] = data;
-                }
-              });
+    // 2. Live Firestore listener (strictly scoped to visible == true) for instant admin publishes
+    Promise.all([import('firebase/firestore'), import('./firebasePublic')])
+      .then(([{ collection, query, where, limit, onSnapshot }, { publicDb }]) => {
+        if (!active) return;
+        const publicQuery = query(
+          collection(publicDb, 'sectionAssignments'),
+          where('visible', '==', true),
+          limit(250)
+        );
+
+        unsubscribe = onSnapshot(
+          publicQuery,
+          (snapshot) => {
+            if (snapshot.empty && snapshot.metadata?.fromCache && Object.keys(cloudMap).length > 0) {
+              return;
+            }
+            const nextCloud: Record<string, SectionAssignmentRecord> = {};
+            snapshot.forEach((docSnap) => {
+              const data = docSnap.data() as SectionAssignmentRecord;
+              if (data && data.slotId) {
+                nextCloud[data.slotId] = data;
+              }
+            });
+            if (Object.keys(nextCloud).length > 0 || !snapshot.metadata?.fromCache) {
+              firestoreSynced = true;
               cloudMap = nextCloud;
               try {
                 window.localStorage.setItem(
@@ -632,18 +712,21 @@ export default function App() {
                 );
               } catch {}
               mergePublicAssignments();
-            },
-            (err) => {
-              console.warn('Public assignments listener warning:', err);
+              setAssignmentsLoaded(true);
             }
-          );
-        })
-        .catch(() => {});
-    }, 5000);
+          },
+          (err) => {
+            console.warn('Public assignments listener warning:', err);
+            if (active) setAssignmentsLoaded(true);
+          }
+        );
+      })
+      .catch(() => {
+        if (active) setAssignmentsLoaded(true);
+      });
 
     return () => {
       active = false;
-      cancelDeferred();
       if (unsubscribe) unsubscribe();
       window.removeEventListener(
         'weekly-ai-tools-assignments-updated',
@@ -817,9 +900,125 @@ export default function App() {
     };
   }, []);
 
+  // Subscribe to Page Builder layout & custom sections (Firestore + server API + local sync)
+  useEffect(() => {
+    const syncLocalLayout = (event?: Event) => {
+      if (
+        event instanceof StorageEvent &&
+        event.key !== PAGE_LAYOUT_LOCAL_STORAGE_KEY
+      ) {
+        return;
+      }
+      const updated = loadInitialPageLayoutPayload();
+      setPageLayoutPayload((prev) =>
+        updated.updatedAt >= prev.updatedAt ? updated : prev
+      );
+    };
+
+    window.addEventListener(PAGE_LAYOUT_UPDATED_EVENT, syncLocalLayout);
+    window.addEventListener('storage', syncLocalLayout);
+
+    fetch('/api/page-layout')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data) return;
+        const { sanitized } = validatePageLayoutPayload(data);
+        setPageLayoutPayload((prev) =>
+          sanitized.updatedAt >= prev.updatedAt ? sanitized : prev
+        );
+      })
+      .catch(() => {});
+
+    let active = true;
+    let unsubLayout: (() => void) | null = null;
+
+    const cancelDeferred = runWhenInteractiveOrIdle(() => {
+      Promise.all([import('firebase/firestore'), import('./firebasePublic')])
+        .then(([{ collection, query, where, limit, onSnapshot }, { publicDb }]) => {
+          if (!active) return;
+          const layoutQuery = query(
+            collection(publicDb, 'pageBuilderSections'),
+            where('isPublic', '==', true),
+            limit(60)
+          );
+          unsubLayout = onSnapshot(
+            layoutQuery,
+            (snapshot) => {
+              if (snapshot.empty) return;
+              const rawSections: PageSectionConfig[] = [];
+              let latestMs = 0;
+              snapshot.forEach((docSnap) => {
+                const data = docSnap.data() as Omit<PageSectionConfig, 'updatedAt'> & {
+                  updatedAt?: { toMillis?: () => number } | number;
+                };
+                if (!data || !data.sectionId) return;
+                const ts =
+                  data.updatedAt &&
+                  typeof data.updatedAt === 'object' &&
+                  typeof data.updatedAt.toMillis === 'function'
+                    ? data.updatedAt.toMillis()
+                    : typeof data.updatedAt === 'number'
+                      ? data.updatedAt
+                      : 0;
+                if (ts > latestMs) latestMs = ts;
+                rawSections.push({
+                  ...data,
+                  updatedAt: ts || undefined,
+                });
+              });
+              const validated = validatePageLayoutPayload({
+                sections: rawSections,
+                updatedAt: latestMs || Date.now(),
+              }).sanitized;
+              setPageLayoutPayload((prev) =>
+                validated.updatedAt >= prev.updatedAt ? validated : prev
+              );
+            },
+            (err) => {
+              console.warn('Public page layout listener warning:', err);
+            }
+          );
+        })
+        .catch(() => {});
+    }, 5000);
+
+    return () => {
+      active = false;
+      cancelDeferred();
+      if (unsubLayout) unsubLayout();
+      window.removeEventListener(PAGE_LAYOUT_UPDATED_EVENT, syncLocalLayout);
+      window.removeEventListener('storage', syncLocalLayout);
+    };
+  }, []);
+
   const landingCopy = useMemo(
     () => resolveLandingCopy(landingCopyPayload.overrides),
     [landingCopyPayload.overrides]
+  );
+
+  const visibleSections = useMemo(
+    () =>
+      resolvePageSections(pageLayoutPayload.sections).filter(
+        (sec) => sec.visible !== false
+      ),
+    [pageLayoutPayload.sections]
+  );
+
+  const visibleSectionIdSet = useMemo(
+    () => new Set(visibleSections.map((sec) => sec.sectionId)),
+    [visibleSections]
+  );
+
+  const visibleHeaderCopy = useMemo(
+    () => ({
+      ...landingCopy.header,
+      navLinks: landingCopy.header.navLinks.filter(
+        (link) =>
+          !link.href.startsWith('#') ||
+          visibleSectionIdSet.has(link.href.slice(1))
+      ),
+    }),
+    [landingCopy.header, visibleSectionIdSet]
   );
 
   const heroOffer = useMemo(
@@ -838,29 +1037,7 @@ export default function App() {
   const heroOfferRef = useRef(heroOffer);
   heroOfferRef.current = heroOffer;
 
-  // Auto-open the Expiry & One-Time Recovery modal when the 3h initial offer expires and recovery is unused
-  useEffect(() => {
-    if (!isLandingRoute || !heroOffer.canClaimRecovery) return;
-    const sessionKey = visitorId || 'default';
-    let alreadyDismissed = false;
-    try {
-      alreadyDismissed =
-        window.sessionStorage.getItem(
-          `${EXPIRY_POPUP_DISMISSED_PREFIX}${sessionKey}`
-        ) === '1';
-    } catch {
-      alreadyDismissed = false;
-    }
-
-    if (
-      !alreadyDismissed &&
-      autoOpenedModalForVisitorRef.current !== sessionKey
-    ) {
-      autoOpenedModalForVisitorRef.current = sessionKey;
-      setRecoveryErrorMessage(null);
-      setRecoveryModalOpen(true);
-    }
-  }, [isLandingRoute, heroOffer.canClaimRecovery, visitorId]);
+  // Countdown sections have been removed from the website, so do not auto-pop expired-countdown modals on entry.
 
   const handleDismissRecoveryModal = useCallback(() => {
     setRecoveryModalOpen(false);
@@ -1083,6 +1260,48 @@ export default function App() {
     [publicAssignments]
   );
 
+  const dynamicStudentCreationRecords = useMemo(
+    () =>
+      Object.values(publicAssignments)
+        .filter(
+          (rec) =>
+            rec.slotId.startsWith('student-creation-extra-') &&
+            rec.visible &&
+            rec.assignedAssetId &&
+            rec.secureUrl
+        )
+        .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)),
+    [publicAssignments]
+  );
+
+  // Compute genuine counts strictly from live uploaded records (never fabricated)
+  const liveProofCounts = useMemo(() => {
+    const isLive = (slotId: string) => {
+      const rec = publicAssignments[slotId];
+      return Boolean(rec && rec.visible !== false && rec.assignedAssetId && rec.secureUrl);
+    };
+    const creations =
+      ['student-creation-1', 'student-creation-2', 'student-creation-3', 'student-creation-4'].filter(
+        isLive
+      ).length + dynamicStudentCreationRecords.length;
+    const testimonials =
+      ['proof-feedback-1', 'proof-feedback-2', 'proof-experience-1', 'proof-experience-2'].filter(
+        isLive
+      ).length + dynamicFeedbackRecords.length;
+    const telegram =
+      [
+        'proof-telegram-screenshot-1',
+        'proof-telegram-screenshot-2',
+        'proof-telegram-screenshot-3',
+      ].filter(isLive).length + dynamicScreenshotRecords.length;
+    return { creations, testimonials, telegram };
+  }, [
+    publicAssignments,
+    dynamicStudentCreationRecords.length,
+    dynamicFeedbackRecords.length,
+    dynamicScreenshotRecords.length,
+  ]);
+
   const syncedFaqItems = useMemo(
     () =>
       landingCopy.faq.items.map((item) => ({
@@ -1156,355 +1375,670 @@ export default function App() {
     return primary;
   };
 
-  return (
-    <ErrorBoundary>
-      <div className="min-h-screen bg-[#101323] text-[#F5F6F8] flex flex-col">
-        {/* Top Navigation Bar */}
-        <Header
+  const renderSectionBlocks = (
+    sec: PageSectionConfig,
+    placement: 'top' | 'bottom'
+  ): React.ReactNode => {
+    const matchingBlocks = (sec.blocks || []).filter(
+      (b) => b.placement === placement
+    );
+    if (matchingBlocks.length === 0) return null;
+    return (
+      <DynamicBlocksRenderer
+        blocks={matchingBlocks}
+        palette={sec.palette}
+        whatsAppUrl={whatsAppUrl}
+        offer={heroOffer}
+        deadlineMs={visitorExpiryTimestampMs}
+        serverClockOffsetMs={serverClockOffsetMs}
+        onOpenRecoveryModal={handleOpenRecoveryModal}
+      />
+    );
+  };
+
+  const renderPageSection = (sec: PageSectionConfig): React.ReactNode => {
+    if (sec.kind === 'custom') {
+      return (
+        <CustomPageSection
+          key={sec.sectionId}
+          section={sec}
           whatsAppUrl={whatsAppUrl}
-          formattedActivePrice={formattedPrice}
-          copy={landingCopy.header}
+          offer={heroOffer}
+          deadlineMs={visitorExpiryTimestampMs}
+          serverClockOffsetMs={serverClockOffsetMs}
+          onOpenRecoveryModal={handleOpenRecoveryModal}
         />
+      );
+    }
 
-        <main className="flex-1">
-          {/* =================================================================
-              SECTION 1: HERO SECTION
-             ================================================================= */}
-          <section
-            id="hero"
-            data-section-id="hero"
-            className="relative overflow-hidden pt-7 pb-14 sm:pt-14 sm:pb-24 bg-[#101323] border-b border-[#F5F6F8]/10"
-          >
-            {/* 1. Hero Headline with deliberate line breaks and #C8F542 highlight */}
-            <div className="mx-auto max-w-4xl px-5 sm:px-8 lg:px-10 text-left sm:text-center">
-              <h1 className="text-[clamp(1.95rem,4.5vw,3.75rem)] font-extrabold tracking-tight leading-[1.07]">
-                <span className="block text-[#F5F6F8]">
-                  {landingCopy.hero.headline}
-                </span>
-                <span className="mt-1.5 sm:mt-2 block text-[#C8F542]">
-                  {landingCopy.hero.headlineHighlight}
-                </span>
-              </h1>
-            </div>
+    const topBlocks = renderSectionBlocks(sec, 'top');
+    const bottomBlocks = renderSectionBlocks(sec, 'bottom');
+    const { hidden, isPaletteCustom, paletteStyle, paddingClass } =
+      getBuiltInSectionStyling(sec);
 
-            {/* 2. Dynamic Cloudinary Hero Video Container — full edge-to-edge width on mobile with zero surrounding cards */}
-            <div className="mt-5 sm:mt-8 w-full px-0 sm:mx-auto sm:max-w-5xl sm:px-8 lg:px-10">
-              <MediaContainer
-                slotId="hero-primary-video"
-                assignment={
-                  publicAssignments['hero-primary-video'] ||
-                  DEFAULT_HERO_VIDEO_RECORD
-                }
-                posterAssignment={publicAssignments['hero-poster-image']}
-                label={HERO_COPY.videoPlaceholderLabel}
-                specification={HERO_COPY.videoPlaceholderSpec}
-                aspectRatio="16:9"
-                mediaType="video"
-                accent="lime"
-                edgeToEdgeMobile={true}
-                autoPlayMuted={true}
-                blendEdges={true}
-                annotation="Upload or replace Hero Video & Poster in Admin Dashboard"
-              />
-            </div>
-
-            {/* 3. Hero Supporting Text, Unified Special-Offer & Countdown Container, and Main CTA */}
-            <div className="mt-6 sm:mt-9 mx-auto max-w-2xl px-5 sm:px-8 text-left sm:text-center">
-              {/* Hero Supporting Text */}
-              <p
-                id="hero-supporting-copy"
-                className="text-sm sm:text-lg text-[#9BA3B8] leading-relaxed sm:mx-auto max-w-2xl"
-              >
-                {landingCopy.hero.subheadline}
-              </p>
-
-              {/* Unified Special-Offer and Countdown Container matching Weekly AI Tools identity (#101114 / #202127 / #C8F542) */}
-              <div
-                id="hero-special-offer-card"
-                data-offer-state={heroOffer.offerState}
-                data-expired={heroOffer.isExpired ? 'true' : 'false'}
-                className={`mt-5 sm:mt-7 rounded-2xl border bg-[#202127] p-5 sm:p-7 shadow-[0_18px_52px_rgba(0,0,0,0.48)] text-left transition-colors ${
-                  heroOffer.isExpired
-                    ? 'border-red-500/45'
-                    : 'border-[#C8F542]/40'
-                }`}
-              >
-                <div
-                  className={
-                    heroOffer.showCountdown
-                      ? 'grid grid-cols-1 sm:grid-cols-12 gap-5 sm:gap-6 items-center'
-                      : 'flex flex-col sm:items-center sm:text-center'
-                  }
-                >
-                  {/* Price & Offer Half */}
-                  <div
-                    className={
-                      heroOffer.showCountdown
-                        ? 'sm:col-span-6 space-y-2'
-                        : 'space-y-2'
-                    }
-                  >
-                    <p
-                      id="hero-offer-badge"
-                      className={`text-[11px] sm:text-xs font-mono-num font-bold uppercase tracking-[0.18em] ${
-                        heroOffer.isExpired ? 'text-red-400' : 'text-[#C8F542]'
-                      }`}
-                    >
-                      {landingCopy.hero.offerBadgeOverride ||
-                        heroOffer.offerBadgeLabel}
-                    </p>
-
-                    {heroOffer.statusHeadline && (
-                      <h2
-                        id="hero-offer-status-headline"
-                        className="text-base sm:text-lg font-extrabold tracking-tight text-white leading-snug"
-                      >
-                        {heroOffer.statusHeadline}
-                      </h2>
-                    )}
-
-                    <div className="pt-0.5 flex items-baseline gap-3">
-                      <span
-                        id="hero-active-price"
-                        className={`font-mono-num text-4xl sm:text-5xl font-extrabold tracking-tight ${
-                          heroOffer.isExpired ? 'text-white' : 'text-[#C8F542]'
-                        }`}
-                      >
-                        {heroOffer.formattedActivePrice}
-                      </span>
-                    </div>
-
-                    {heroOffer.showReferencePrice &&
-                      heroOffer.formattedReferencePrice && (
-                        <p
-                          id="hero-reference-price"
-                          className="text-xs sm:text-sm text-[#A5A5A5]"
-                        >
-                          Regular price:{' '}
-                          <span className="font-mono-num line-through decoration-[#A5A5A5]/85">
-                            {heroOffer.formattedReferencePrice}
-                          </span>
-                        </p>
-                      )}
-
-                    <p
-                      id="hero-payment-terms"
-                      className="text-xs sm:text-sm font-medium text-white/90"
-                    >
-                      {landingCopy.hero.paymentTermsOverride ||
-                        heroOffer.statusSubheadline ||
-                        heroOffer.paymentTermsCopy}
-                    </p>
-                  </div>
-
-                  {/* Connected Countdown Half inside the SAME Offer Container */}
-                  {heroOffer.showCountdown && (
-                    <div
-                      id="hero-countdown-panel"
-                      className="sm:col-span-6 border-t border-white/10 pt-4 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-6 space-y-3"
-                    >
-                      <div className="flex items-center gap-2">
-                        <Clock
-                          className={`w-3.5 h-3.5 shrink-0 ${
-                            heroOffer.isExpired ? 'text-red-400' : 'text-[#C8F542]'
-                          }`}
-                          aria-hidden="true"
-                        />
-                        <p
-                          id="hero-countdown-heading"
-                          className={`text-[11px] sm:text-xs font-mono-num font-bold uppercase tracking-[0.16em] ${
-                            heroOffer.isExpired ? 'text-red-400' : 'text-white'
-                          }`}
-                        >
-                          {heroOffer.countdownHeading}
-                        </p>
-                      </div>
-
-                      {!heroOffer.isExpired ? (
-                        <OfferCountdownGrid
-                          id="hero-countdown-timer"
-                          deadlineMs={visitorExpiryTimestampMs}
-                          serverClockOffsetMs={serverClockOffsetMs}
-                          initialCountdown={heroOffer.countdown}
-                          variant="hero"
-                        />
-                      ) : (
-                        <div
-                          id="hero-countdown-timer"
-                          data-countdown-stopped="true"
-                          aria-live="polite"
-                          className={`rounded-xl bg-red-950/35 border border-red-500/45 px-4 py-3 ${
-                            heroOffer.isInitialExpired ? 'offer-expired-pulse' : ''
-                          }`}
-                        >
-                          <span className="block font-mono-num text-xs font-extrabold uppercase tracking-[0.12em] text-red-400">
-                            {heroOffer.expiredStatusMessage}
-                          </span>
-                          <span className="mt-1 block font-mono-num text-base font-bold tracking-widest text-red-200/80">
-                            00 : 00 : 00
-                          </span>
-                        </div>
-                      )}
-
-                      <p
-                        id="hero-countdown-explanatory"
-                        className="text-xs leading-relaxed text-[#A5A5A5]"
-                      >
-                        {heroOffer.countdownExplanatoryCopy}
-                      </p>
-
-                      {heroOffer.canClaimRecovery && (
-                        <button
-                          id="hero-open-recovery-btn"
-                          type="button"
-                          onClick={handleOpenRecoveryModal}
-                          className="inline-flex w-full items-center justify-center rounded-xl border border-[#C8F542]/45 bg-[#C8F542]/10 px-4 py-2 text-xs font-extrabold uppercase tracking-wider text-[#C8F542] hover:bg-[#C8F542]/20 transition-colors cursor-pointer"
-                        >
-                          Claim One-Time Last Chance ({heroOffer.recoveryDurationMinutes}m)
-                        </button>
-                      )}
-                    </div>
-                  )}
+    switch (sec.sectionId) {
+      case 'hero': {
+        const showOfferBadge = !hidden.has('offerBadge');
+        const showPriceBox = !hidden.has('priceBox');
+        const showOfferContent = showOfferBadge || showPriceBox;
+        return (
+            <section
+              key={sec.sectionId}
+              id="hero"
+              data-section-id="hero"
+              data-palette-custom={isPaletteCustom ? 'true' : undefined}
+              style={paletteStyle as React.CSSProperties | undefined}
+              className={`relative overflow-hidden pt-7 pb-14 sm:pt-14 sm:pb-24 bg-[#101323] border-b border-[#F5F6F8]/10 ${paddingClass}`}
+            >
+              {topBlocks && (
+                <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mb-7 sm:mb-9">
+                  {topBlocks}
                 </div>
+              )}
+
+              {/* 1. Hero Headline with centered editorial balance and #C8F542 highlight */}
+              {!hidden.has('headline') && (
+                <div className="mx-auto max-w-3xl px-5 sm:px-8 lg:px-10 text-center">
+                  <h1 className="text-[clamp(1.9rem,4.5vw,3.75rem)] font-extrabold tracking-tight leading-[1.08] text-balance">
+                    <span className="block text-[#F5F6F8]">
+                      <EditorialInlineText
+                        segments={tokenizeEditorialEmphasis(
+                          landingCopy.hero.headline,
+                          HERO_EDITORIAL_PRESET.headlineEmphasis
+                        )}
+                        theme="dark"
+                      />
+                    </span>
+                    <span
+                      data-palette-accent="true"
+                      className="mt-2 sm:mt-2.5 block text-[#C8F542]"
+                    >
+                      <EditorialInlineText
+                        segments={tokenizeEditorialEmphasis(
+                          landingCopy.hero.headlineHighlight,
+                          HERO_EDITORIAL_PRESET.headlineEmphasis
+                        )}
+                        theme="dark"
+                      />
+                    </span>
+                  </h1>
+                </div>
+              )}
+
+              {/* 2. Dynamic Cloudinary Hero Video Container */}
+              {!hidden.has('video') && (
+                <div className="mt-5 sm:mt-8 w-full px-0 sm:mx-auto sm:max-w-5xl sm:px-8 lg:px-10">
+                  <MediaContainer
+                    slotId="hero-primary-video"
+                    assignment={
+                      publicAssignments['hero-primary-video'] ||
+                      DEFAULT_HERO_VIDEO_RECORD
+                    }
+                    posterAssignment={publicAssignments['hero-poster-image']}
+                    label={HERO_COPY.videoPlaceholderLabel}
+                    specification={HERO_COPY.videoPlaceholderSpec}
+                    aspectRatio="16:9"
+                    mediaType="video"
+                    accent="lime"
+                    edgeToEdgeMobile={true}
+                    allowSoundOnEntry={true}
+                    blendEdges={true}
+                    priority="high"
+                    annotation="Upload or replace Hero Video & Poster in Admin Dashboard"
+                  />
+                </div>
+              )}
+
+              {/* 3. Hero Supporting Editorial Statements, Offer Card, and Main CTA */}
+              <div className="mt-7 sm:mt-10 mx-auto max-w-2xl px-5 sm:px-8 text-center">
+                {!hidden.has('subheadline') && (
+                  <div id="hero-supporting-copy">
+                    <EditorialStatementStream
+                      statements={composeEditorialStatements(
+                        landingCopy.hero.subheadline,
+                        {
+                          idPrefix: 'hero-sub',
+                          emphasisRules: HERO_EDITORIAL_PRESET.emphasisRules,
+                          curatedOverrides:
+                            HERO_EDITORIAL_PRESET.curatedOverrides,
+                        }
+                      )}
+                      theme="dark"
+                      size="lg"
+                      align="center"
+                    />
+                  </div>
+                )}
+
+                {!hidden.has('offerCard') && showOfferContent && (
+                  <div
+                    id="hero-special-offer-card"
+                    data-offer-state={heroOffer.offerState}
+                    data-expired={heroOffer.isExpired ? 'true' : 'false'}
+                    className={`mt-6 sm:mt-8 mx-auto max-w-lg rounded-2xl border bg-[#202127] px-5 py-5 sm:px-7 sm:py-6 shadow-[0_18px_52px_rgba(0,0,0,0.48)] text-center transition-colors ${
+                      heroOffer.isExpired
+                        ? 'border-red-500/45'
+                        : 'border-[#C8F542]/40'
+                    }`}
+                  >
+                    <div className="flex flex-col items-center space-y-2">
+                      {showOfferBadge && (
+                        <p
+                          id="hero-offer-badge"
+                          className={`text-[11px] sm:text-xs font-mono-num font-bold uppercase tracking-[0.18em] ${
+                            heroOffer.isExpired
+                              ? 'text-red-400'
+                              : 'text-[#C8F542]'
+                          }`}
+                        >
+                          {landingCopy.hero.offerBadgeOverride ||
+                            heroOffer.offerBadgeLabel}
+                        </p>
+                      )}
+
+                      {showPriceBox && (
+                        <>
+                          <div className="pt-0.5 flex flex-wrap items-baseline justify-center gap-3">
+                            <span
+                              id="hero-active-price"
+                              className={`font-mono-num text-4xl sm:text-5xl font-extrabold tracking-tight ${
+                                heroOffer.isExpired
+                                  ? 'text-white'
+                                  : 'text-[#C8F542]'
+                              }`}
+                            >
+                              {heroOffer.formattedActivePrice}
+                            </span>
+                            {heroOffer.showReferencePrice &&
+                              heroOffer.formattedReferencePrice && (
+                                <span
+                                  id="hero-reference-price"
+                                  className="text-sm sm:text-base text-[#A5A5A5]"
+                                >
+                                  Regular price:{' '}
+                                  <span className="font-mono-num line-through decoration-[#A5A5A5]/85">
+                                    {heroOffer.formattedReferencePrice}
+                                  </span>
+                                </span>
+                              )}
+                          </div>
+
+                          <p
+                            id="hero-payment-terms"
+                            className="text-xs sm:text-sm font-medium text-white/90"
+                          >
+                            {landingCopy.hero.paymentTermsOverride ||
+                              heroOffer.paymentTermsCopy}
+                          </p>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {!hidden.has('cta') && (
+                  <div className="mt-5 sm:mt-6 flex flex-col items-center">
+                    <a
+                      id="hero-whatsapp-cta"
+                      href={heroOffer.whatsAppUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hero-cta-pulse inline-flex w-full sm:w-auto sm:min-w-[360px] items-center justify-center min-h-[56px] rounded-xl bg-[#C8F542] px-8 py-4 text-sm sm:text-base font-extrabold tracking-wide text-[#101114] hover:bg-[#d4f862] cursor-pointer shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542]"
+                    >
+                      <span>
+                        {landingCopy.hero.ctaOverride || heroOffer.ctaButtonText}
+                      </span>
+                    </a>
+                  </div>
+                )}
               </div>
 
-              {/* Main Call-To-Action Button immediately below the Offer Card */}
-              <div className="mt-5 sm:mt-6 flex flex-col sm:items-center">
-                <a
-                  id="hero-whatsapp-cta"
-                  href={heroOffer.whatsAppUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hero-cta-pulse inline-flex w-full sm:w-auto sm:min-w-[360px] items-center justify-center min-h-[56px] rounded-xl bg-[#C8F542] px-8 py-4 text-sm sm:text-base font-extrabold tracking-wide text-[#101114] hover:bg-[#d4f862] cursor-pointer shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542]"
-                >
-                  <span>
-                    {landingCopy.hero.ctaOverride || heroOffer.ctaButtonText}
-                  </span>
-                </a>
-              </div>
-            </div>
-          </section>
+              {bottomBlocks && (
+                <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mt-10 sm:mt-12">
+                  {bottomBlocks}
+                </div>
+              )}
+            </section>
+        );
+      }
 
-          {/* =================================================================
-              SECTION 2: THE PROBLEM
-             ================================================================= */}
+      case 'ai-visual-showcase':
+        return (
+          <Suspense
+            key={sec.sectionId}
+            fallback={
+              <section
+                id="ai-visual-showcase"
+                data-section-id="ai-visual-showcase"
+                aria-busy="true"
+                className="min-h-[540px] bg-white border-b border-[#151515]/10"
+              />
+            }
+          >
+            <AiVisualShowcaseSection
+              assignments={publicAssignments}
+              dynamicCreationRecords={dynamicCreationRecords}
+              copy={landingCopy.proof.aiCreations}
+              sectionConfig={sec}
+              topBlocks={topBlocks}
+              bottomBlocks={bottomBlocks}
+            />
+          </Suspense>
+        );
+
+      case 'the-problem':
+        return (
           <section
+            key={sec.sectionId}
             id="the-problem"
             data-section-id="the-problem"
-            className="py-16 sm:py-24 bg-[#0C0E1B] border-b border-[#F5F6F8]/10"
+            data-palette-custom={isPaletteCustom ? 'true' : undefined}
+            style={paletteStyle as React.CSSProperties | undefined}
+            className={`scroll-mt-16 sm:scroll-mt-20 py-16 sm:py-24 bg-[#0C0E1B] border-b border-[#F5F6F8]/10 ${paddingClass}`}
           >
+            {topBlocks && (
+              <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mb-8 sm:mb-10">
+                {topBlocks}
+              </div>
+            )}
             <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10">
-              <div className="max-w-3xl">
-                <p className="text-xs font-mono-num uppercase tracking-wider text-[#8B5CF6]">
-                  {landingCopy.problem.kicker}
-                </p>
-                <h2 className="mt-3 text-2xl sm:text-4xl font-extrabold tracking-tight text-[#F5F6F8] leading-tight text-balance">
-                  {landingCopy.problem.headline}
-                </h2>
-                <div className="mt-5 space-y-3.5 text-base sm:text-lg leading-relaxed">
-                  {landingCopy.problem.introParagraphs.map((paragraph, idx) => {
-                    const isEmphasisBeat =
-                      idx === 1 ||
-                      idx === landingCopy.problem.introParagraphs.length - 1;
+              {(!hidden.has('header') || !hidden.has('introParagraphs')) && (
+                <EditorialSalesText
+                  kicker={!hidden.has('header') ? landingCopy.problem.kicker : undefined}
+                  headline={!hidden.has('header') ? landingCopy.problem.headline : undefined}
+                  headlineEmphasis={PROBLEM_EDITORIAL_PRESET.headlineEmphasis}
+                  paragraphs={
+                    !hidden.has('introParagraphs')
+                      ? landingCopy.problem.introParagraphs
+                      : undefined
+                  }
+                  emphasisRules={PROBLEM_EDITORIAL_PRESET.emphasisRules}
+                  curatedOverrides={PROBLEM_EDITORIAL_PRESET.curatedOverrides}
+                  theme="dark"
+                  scale="section"
+                  statementSize="lg"
+                  align="center"
+                  idPrefix="problem-intro"
+                  className="mb-2 sm:mb-4"
+                />
+              )}
+
+              {!hidden.has('roadblocksGrid') && (
+                <div
+                  id="problem-roadblocks-grid"
+                  className="mt-10 sm:mt-12 grid grid-cols-1 md:grid-cols-2 gap-6 overflow-x-hidden"
+                >
+                  {landingCopy.problem.points.map((point) => {
+                    const roadblockAssignment = resolveSlotAssignment(
+                      point.slotId,
+                      point.fallbackSlotId
+                    );
                     return (
-                      <p
-                        key={idx}
-                        className={
-                          isEmphasisBeat
-                            ? 'font-semibold text-[#F5F6F8]'
-                            : 'text-[#9BA3B8]'
-                        }
-                      >
-                        {paragraph}
-                      </p>
+                      <RoadblockBackgroundCard
+                        key={point.id}
+                        point={point}
+                        assignment={roadblockAssignment}
+                      />
                     );
                   })}
                 </div>
-              </div>
+              )}
 
-              <div
-                id="problem-roadblocks-grid"
-                className="mt-10 sm:mt-12 grid grid-cols-1 md:grid-cols-2 gap-6 overflow-x-hidden"
-              >
-                {landingCopy.problem.points.map((point) => {
-                  const roadblockAssignment = resolveSlotAssignment(
-                    point.slotId,
-                    point.fallbackSlotId
-                  );
-                  return (
-                    <RoadblockBackgroundCard
-                      key={point.id}
-                      point={point}
-                      assignment={roadblockAssignment}
+              {!hidden.has('ownerBrand') && (() => {
+                const brandImageDefs = [
+                  {
+                    slotId: 'owner-brand-image' as const,
+                    defaultOrder: 7,
+                    isOptional: false,
+                    label: 'Owner & Brand Behind Weekly AI Tools',
+                    specification:
+                      'Upload the primary image introducing the founder and brand behind this platform in Admin Dashboard',
+                    annotation:
+                      'Upload Brand / Owner Image 1 under Problem Section in Admin',
+                  },
+                  {
+                    slotId: 'owner-brand-image-2' as const,
+                    defaultOrder: 8,
+                    isOptional: true,
+                    label: 'Brand Work & Highlights Showcase',
+                    specification:
+                      'Upload a second image showing the brand, studio, or highlights in Admin Dashboard',
+                    annotation:
+                      'Upload Brand / Owner Image 2 under Problem Section in Admin',
+                  },
+                ].sort(
+                  (a, b) =>
+                    (publicAssignments[a.slotId]?.displayOrder ?? a.defaultOrder) -
+                    (publicAssignments[b.slotId]?.displayOrder ?? b.defaultOrder)
+                );
+
+                const displayedBrandSlots = selectDisplayedBrandSlots(
+                  brandImageDefs,
+                  publicAssignments,
+                  assignmentsLoaded
+                );
+
+                const hasTwoBrandSlots = displayedBrandSlots.length >= 2;
+                const hasAnyBrandSlot = displayedBrandSlots.length > 0;
+
+                return (
+                  <div
+                    id="problem-owner-brand"
+                    data-slot-id="owner-brand-image"
+                    className="mt-12 sm:mt-16 pt-10 sm:pt-14 border-t border-[#F5F6F8]/10"
+                  >
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+                      {hasAnyBrandSlot && (
+                        <div
+                          className={
+                            hasTwoBrandSlots
+                              ? 'lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-4 items-start'
+                              : 'lg:col-span-5'
+                          }
+                        >
+                          {displayedBrandSlots.map((item) => (
+                            <MediaContainer
+                              key={item.slotId}
+                              slotId={item.slotId}
+                              assignment={publicAssignments[item.slotId]}
+                              label={item.label}
+                              specification={item.specification}
+                              aspectRatio="4:3"
+                              mediaType="capture"
+                              accent="lime"
+                              annotation={item.annotation}
+                            />
+                          ))}
+                        </div>
+                      )}
+
+                      <div
+                        className={
+                          !hasAnyBrandSlot
+                            ? 'lg:col-span-12 flex flex-col justify-center'
+                            : hasTwoBrandSlots
+                            ? 'lg:col-span-6 flex flex-col justify-center'
+                            : 'lg:col-span-7 flex flex-col justify-center'
+                        }
+                      >
+                        <p className="text-xs font-mono-num uppercase tracking-[0.18em] text-[#C8F542]">
+                          {landingCopy.problem.owner.eyebrow}
+                        </p>
+                        <h3 className="mt-3 text-2xl sm:text-3xl font-extrabold tracking-tight text-[#F5F6F8] leading-[1.18] text-balance">
+                          {landingCopy.problem.owner.headline}
+                        </h3>
+                        {landingCopy.problem.owner.nameRole && (
+                          <p className="mt-2 text-xs sm:text-sm font-mono-num text-[#9BA3B8]">
+                            {landingCopy.problem.owner.nameRole}
+                          </p>
+                        )}
+                        {landingCopy.problem.owner.story && (
+                          <p className="mt-4 text-sm sm:text-base text-[#E2E6F2] leading-relaxed">
+                            {landingCopy.problem.owner.story}
+                          </p>
+                        )}
+                        {landingCopy.problem.owner.achievements.length > 0 && (
+                          <ul className="mt-6 space-y-3 border-t border-[#F5F6F8]/10 pt-5">
+                            {landingCopy.problem.owner.achievements.map(
+                              (item, idx) => (
+                                <li
+                                  key={`${idx}-${item}`}
+                                  className="flex items-start gap-3 text-sm sm:text-[15px] text-[#B8C0D6] leading-relaxed"
+                                >
+                                  <Check
+                                    className="w-4 h-4 text-[#C8F542] shrink-0 mt-1"
+                                    aria-hidden="true"
+                                  />
+                                  <span>{item}</span>
+                                </li>
+                              )
+                            )}
+                          </ul>
+                        )}
+
+                        <div
+                          id="owner-achievement-highlights"
+                          className="mt-6 sm:mt-8 grid grid-cols-2 gap-3 sm:gap-5"
+                        >
+                          <UploadableMediaCard
+                            slotId="owner-highlight-image-1"
+                            assignment={publicAssignments['owner-highlight-image-1']}
+                            emptyTitle="Highlight Image 01"
+                            emptySubtitle="Upload in Admin"
+                            theme="dark"
+                            aspectClass="aspect-[4/3]"
+                            containerClassName="rounded-xl"
+                            sizes="(max-width: 768px) 46vw, 320px"
+                          />
+                          <UploadableMediaCard
+                            slotId="owner-highlight-image-2"
+                            assignment={publicAssignments['owner-highlight-image-2']}
+                            emptyTitle="Highlight Image 02"
+                            emptySubtitle="Upload in Admin"
+                            theme="dark"
+                            aspectClass="aspect-[4/3]"
+                            containerClassName="rounded-xl"
+                            sizes="(max-width: 768px) 46vw, 320px"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {!hidden.has('closingBanner') && (
+                <div className="mt-12 sm:mt-16 rounded-2xl bg-[#161A2E]/75 border border-[#C8F542]/30 px-6 py-8 sm:px-10 sm:py-10 text-center">
+                  <div className="mx-auto max-w-xl sm:max-w-2xl space-y-4">
+                    <EditorialStatementStream
+                      statements={composeEditorialStatements(
+                        landingCopy.problem.closingStatement,
+                        {
+                          idPrefix: 'problem-closing',
+                          emphasisRules: PROBLEM_EDITORIAL_PRESET.emphasisRules,
+                          curatedOverrides:
+                            PROBLEM_EDITORIAL_PRESET.curatedOverrides,
+                        }
+                      )}
+                      theme="dark"
+                      size="lg"
+                      align="center"
                     />
-                  );
-                })}
-              </div>
-
-              {/* Closing Statement */}
-              <div className="mt-10 sm:mt-12 rounded-2xl bg-[#161A2E]/70 border border-[#C8F542]/30 p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-                <div className="max-w-2xl">
-                  <p className="text-base sm:text-lg font-bold text-[#F5F6F8] leading-snug">
-                    {landingCopy.problem.closingStatement}
-                  </p>
-                  <p className="mt-1.5 text-sm sm:text-base font-medium text-[#C8F542]">
-                    {landingCopy.problem.closingSubtext}
-                  </p>
+                    <p
+                      data-palette-accent="true"
+                      className="text-base sm:text-lg font-bold text-[#C8F542] text-balance"
+                    >
+                      {landingCopy.problem.closingSubtext}
+                    </p>
+                    <div className="pt-2 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          scrollToSection('introducing-weekly-ai-tools')
+                        }
+                        className="inline-flex items-center gap-2 rounded-xl bg-[#C8F542] px-5 py-3 text-xs sm:text-sm font-extrabold text-[#101323] hover:bg-[#d4f862] transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <span>{landingCopy.problem.closingButtonLabel}</span>
+                        <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => scrollToSection('the-solution')}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#C8F542] px-4 py-2.5 text-xs sm:text-sm font-bold text-[#101323] hover:bg-[#d4f862] transition-colors shrink-0 self-start sm:self-auto cursor-pointer whitespace-nowrap"
-                >
-                  <span>{landingCopy.problem.closingButtonLabel}</span>
-                  <ArrowDown className="w-4 h-4" aria-hidden="true" />
-                </button>
-              </div>
+              )}
             </div>
+            {bottomBlocks && (
+              <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mt-10 sm:mt-12">
+                {bottomBlocks}
+              </div>
+            )}
           </section>
+        );
 
-          {/* =================================================================
-              SECTION 3: THE SOLUTION
-             ================================================================= */}
+      case 'introducing-weekly-ai-tools':
+        return (
+          <Suspense
+            key={sec.sectionId}
+            fallback={
+              <section
+                id="introducing-weekly-ai-tools"
+                data-section-id="introducing-weekly-ai-tools"
+                aria-busy="true"
+                className="min-h-[540px] bg-[#F4F4EF] border-b border-[#151515]/10"
+              />
+            }
+          >
+            <IntroducingSection
+              assignments={publicAssignments}
+              whatsAppUrl={whatsAppUrl}
+              copy={landingCopy.introducing}
+              sectionConfig={sec}
+              topBlocks={topBlocks}
+              bottomBlocks={bottomBlocks}
+            />
+          </Suspense>
+        );
+
+      case 'the-solution':
+        return (
           <SolutionSection
+            key={sec.sectionId}
             assignments={publicAssignments}
             whatsAppUrl={whatsAppUrl}
             formattedActivePrice={formattedPrice}
             copy={landingCopy.solution}
+            sectionConfig={sec}
+            topBlocks={topBlocks}
+            bottomBlocks={bottomBlocks}
           />
+        );
 
-          {/* =================================================================
-              SECTION 4: TESTIMONIALS AND PROOF
-             ================================================================= */}
+      case 'student-creations':
+        return (
           <Suspense
+            key={sec.sectionId}
             fallback={
               <section
-                id="testimonials-and-proof"
+                id="student-creations"
+                data-section-id="student-creations"
                 aria-busy="true"
-                className="min-h-[640px] bg-white border-b border-[#151515]/10"
+                className="min-h-[520px] bg-[#141625] border-b border-white/10"
               />
             }
           >
-            <ProofSection
+            <StudentCreationsSection
               assignments={publicAssignments}
-              dynamicFeedbackRecords={dynamicFeedbackRecords}
-              dynamicCreationRecords={dynamicCreationRecords}
-              dynamicScreenshotRecords={dynamicScreenshotRecords}
-              whatsAppUrl={whatsAppUrl}
-              formattedActivePrice={formattedPrice}
-              copy={landingCopy.proof}
+              dynamicStudentCreationRecords={dynamicStudentCreationRecords}
+              copy={landingCopy.studentCreations}
+              sectionConfig={sec}
+              topBlocks={topBlocks}
+              bottomBlocks={bottomBlocks}
             />
           </Suspense>
+        );
 
-          {/* =================================================================
-              SECTION 5: PRICING AND MEMBERSHIP OFFER
-             ================================================================= */}
+      case 'student-testimonials':
+        return (
           <Suspense
+            key={sec.sectionId}
+            fallback={
+              <section
+                id="student-testimonials"
+                data-section-id="student-testimonials"
+                aria-busy="true"
+                className="min-h-[520px] bg-white border-b border-[#151515]/10"
+              />
+            }
+          >
+            <StudentTestimonialsSection
+              assignments={publicAssignments}
+              dynamicFeedbackRecords={dynamicFeedbackRecords}
+              copy={landingCopy.proof.studentFeedback}
+              sectionConfig={sec}
+              topBlocks={topBlocks}
+              bottomBlocks={bottomBlocks}
+            />
+          </Suspense>
+        );
+
+      case 'telegram-community-proof':
+        return (
+          <Suspense
+            key={sec.sectionId}
+            fallback={
+              <section
+                id="telegram-community-proof"
+                data-section-id="telegram-community-proof"
+                aria-busy="true"
+                className="min-h-[540px] bg-[#F4F4EF] border-b border-[#151515]/10"
+              />
+            }
+          >
+            <TelegramCommunityProofSection
+              assignments={publicAssignments}
+              dynamicScreenshotRecords={dynamicScreenshotRecords}
+              copy={landingCopy.proof.telegramScreenshots}
+              sectionConfig={sec}
+              topBlocks={topBlocks}
+              bottomBlocks={bottomBlocks}
+            />
+          </Suspense>
+        );
+
+      case 'who-its-for':
+        return (
+          <Suspense
+            key={sec.sectionId}
+            fallback={
+              <section
+                id="who-its-for"
+                data-section-id="who-its-for"
+                aria-busy="true"
+                className="min-h-[460px] bg-[#101323] border-b border-[#F5F6F8]/10"
+              />
+            }
+          >
+            <WhoItsForSection
+              whatsAppUrl={whatsAppUrl}
+              copy={landingCopy.whoItsFor}
+              sectionConfig={sec}
+              topBlocks={topBlocks}
+              bottomBlocks={bottomBlocks}
+            />
+          </Suspense>
+        );
+
+      case 'what-members-receive':
+        return (
+          <Suspense
+            key={sec.sectionId}
+            fallback={
+              <section
+                id="what-members-receive"
+                data-section-id="what-members-receive"
+                aria-busy="true"
+                className="min-h-[560px] bg-[#0C0E1B] border-b border-white/10"
+              />
+            }
+          >
+            <WhatMembersReceiveSection
+              copy={landingCopy.pricing}
+              sectionConfig={sec}
+              topBlocks={topBlocks}
+              bottomBlocks={bottomBlocks}
+            />
+          </Suspense>
+        );
+
+      case 'pricing-and-offer':
+        return (
+          <Suspense
+            key={sec.sectionId}
             fallback={
               <section
                 id="pricing-and-offer"
+                data-section-id="pricing-and-offer"
                 aria-busy="true"
-                className="min-h-[680px] bg-[#101114] border-b border-white/10"
+                className="min-h-[600px] bg-[#101114] border-b border-white/10"
               />
             }
           >
@@ -1514,104 +2048,220 @@ export default function App() {
               serverClockOffsetMs={serverClockOffsetMs}
               onOpenRecoveryModal={handleOpenRecoveryModal}
               copy={landingCopy.pricing}
+              sectionConfig={sec}
+              topBlocks={topBlocks}
+              bottomBlocks={bottomBlocks}
             />
           </Suspense>
+        );
 
-          {/* =================================================================
-              SECTION 6: FREQUENTLY ASKED QUESTIONS
-             ================================================================= */}
+      case 'faq':
+        return (
           <section
+            key={sec.sectionId}
             id="faq"
             data-section-id="faq"
-            className="py-16 sm:py-24 bg-[#101323] border-b border-[#F5F6F8]/10"
+            data-palette-custom={isPaletteCustom ? 'true' : undefined}
+            style={paletteStyle as React.CSSProperties | undefined}
+            className={`scroll-mt-16 sm:scroll-mt-20 py-16 sm:py-24 bg-[#101323] border-b border-[#F5F6F8]/10 ${paddingClass}`}
           >
+            {topBlocks && (
+              <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mb-8 sm:mb-10">
+                {topBlocks}
+              </div>
+            )}
             <div className="mx-auto max-w-4xl px-5 sm:px-8 lg:px-10">
-              <div className="max-w-2xl mb-10">
-                <p className="text-xs font-mono-num uppercase tracking-wider text-[#C8F542]">
-                  {landingCopy.faq.kicker}
-                </p>
-                <h2 className="mt-3 text-2xl sm:text-4xl font-extrabold tracking-tight text-[#F5F6F8]">
-                  {landingCopy.faq.headline}
-                </h2>
-                <p className="mt-3 text-base text-[#9BA3B8]">
-                  {landingCopy.faq.subheadline}
-                </p>
-              </div>
+              {!hidden.has('header') && (
+                <div className="max-w-2xl mb-10">
+                  <p className="text-xs font-mono-num uppercase tracking-wider text-[#C8F542]">
+                    {landingCopy.faq.kicker}
+                  </p>
+                  <h2 className="mt-3 text-2xl sm:text-4xl font-extrabold tracking-tight text-[#F5F6F8]">
+                    {landingCopy.faq.headline}
+                  </h2>
+                  <p className="mt-3 text-base text-[#9BA3B8]">
+                    {landingCopy.faq.subheadline}
+                  </p>
+                </div>
+              )}
 
-              <div className="space-y-3.5">
-                {syncedFaqItems.map((syncedFaqItem, idx) => (
-                  <FaqItem
-                    key={syncedFaqItem.id}
-                    item={syncedFaqItem}
-                    index={idx}
-                    isOpen={openFaqId === syncedFaqItem.id}
-                    onToggle={handleToggleFaq}
-                  />
-                ))}
-              </div>
+              {!hidden.has('items') && (
+                <div className="space-y-3.5">
+                  {syncedFaqItems.map((syncedFaqItem, idx) => (
+                    <FaqItem
+                      key={syncedFaqItem.id}
+                      item={syncedFaqItem}
+                      index={idx}
+                      isOpen={openFaqId === syncedFaqItem.id}
+                      onToggle={handleToggleFaq}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
+            {bottomBlocks && (
+              <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mt-10 sm:mt-12">
+                {bottomBlocks}
+              </div>
+            )}
           </section>
+        );
 
-          {/* =================================================================
-              SECTION 7: FINAL CALL TO ACTION
-             ================================================================= */}
+      case 'final-cta': {
+        const showLeftCol =
+          !hidden.has('kicker') ||
+          !hidden.has('headline') ||
+          !hidden.has('subheadline') ||
+          !hidden.has('proofSummary');
+        const showRightCol = !hidden.has('cta');
+        return (
           <section
+            key={sec.sectionId}
             id="final-cta"
             data-section-id="final-cta"
-            className="py-16 sm:py-24 bg-[#101323]"
+            data-palette-custom={isPaletteCustom ? 'true' : undefined}
+            style={paletteStyle as React.CSSProperties | undefined}
+            className={`scroll-mt-16 sm:scroll-mt-20 py-16 sm:py-24 bg-[#101323] ${paddingClass}`}
           >
-            <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10">
-              <div className="rounded-3xl bg-[#161A2E] border border-[#C8F542]/40 p-8 sm:p-12 lg:p-16 shadow-2xl">
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-                  <div className="lg:col-span-8">
-                    <p className="text-xs font-mono-num uppercase tracking-wider text-[#C8F542]">
-                      {landingCopy.finalCta.kicker}
-                    </p>
-
-                    <h2 className="mt-3 text-2xl sm:text-4xl font-extrabold tracking-tight text-[#F5F6F8] leading-tight">
-                      {landingCopy.finalCta.headline}
-                    </h2>
-
-                    <p className="mt-4 text-base sm:text-lg text-[#9BA3B8] leading-relaxed max-w-2xl">
-                      {landingCopy.finalCta.subheadline
-                        .replace(/\{PRICE\}/g, formattedPrice)
-                        .replace(/₦2,000/g, formattedPrice)}
-                    </p>
-                  </div>
-
-                  <div className="lg:col-span-4 flex flex-col gap-3">
-                    <a
-                      id="final-whatsapp-cta"
-                      href={whatsAppUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex w-full items-center justify-center gap-2.5 min-h-[54px] rounded-xl bg-[#C8F542] px-6 py-4 text-sm sm:text-base font-extrabold text-[#101323] hover:bg-[#d4f862] transition-colors cursor-pointer shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542]"
-                    >
-                      <MessageSquare
-                        className="w-4 h-4 shrink-0"
-                        aria-hidden="true"
+            {topBlocks && (
+              <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mb-8 sm:mb-10">
+                {topBlocks}
+              </div>
+            )}
+            <div className="mx-auto max-w-5xl px-5 sm:px-8 lg:px-10">
+              <div className="rounded-3xl bg-[#161A2E] border border-[#C8F542]/40 px-6 py-10 sm:px-12 sm:py-14 lg:px-16 lg:py-16 shadow-2xl">
+                <div className="mx-auto max-w-2xl text-center flex flex-col items-center">
+                  {showLeftCol && (
+                    <div className="w-full">
+                      <EditorialSalesText
+                        kicker={
+                          !hidden.has('kicker')
+                            ? landingCopy.finalCta.kicker
+                            : undefined
+                        }
+                        headline={
+                          !hidden.has('headline')
+                            ? landingCopy.finalCta.headline
+                            : undefined
+                        }
+                        headlineEmphasis={
+                          FINAL_CTA_EDITORIAL_PRESET.headlineEmphasis
+                        }
+                        paragraphs={
+                          !hidden.has('subheadline')
+                            ? landingCopy.finalCta.subheadline
+                                .replace(/\{PRICE\}/g, 'today')
+                                .replace(/₦2,000/g, 'early access')
+                            : undefined
+                        }
+                        emphasisRules={FINAL_CTA_EDITORIAL_PRESET.emphasisRules}
+                        curatedOverrides={
+                          FINAL_CTA_EDITORIAL_PRESET.curatedOverrides
+                        }
+                        theme="dark"
+                        scale="section"
+                        statementSize="lg"
+                        align="center"
+                        idPrefix="final-cta-copy"
                       />
-                      <span>
-                        {landingCopy.finalCta.ctaLabel
-                          .replace(/\{PRICE\}/g, formattedPrice)
-                          .replace(/₦2,000/g, formattedPrice)}
-                      </span>
-                      <ArrowUpRight
-                        className="w-4 h-4 shrink-0"
-                        aria-hidden="true"
-                      />
-                    </a>
-                    <p className="text-center text-xs font-mono-num text-[#9BA3B8]">
-                      {landingCopy.finalCta.belowCtaTemplate.replace(
-                        /\{PRICE\}/g,
-                        formattedPrice
-                      )}
-                    </p>
-                  </div>
+
+                      {!hidden.has('proofSummary') &&
+                        (liveProofCounts.creations > 0 ||
+                          liveProofCounts.testimonials > 0 ||
+                          liveProofCounts.telegram > 0) && (
+                          <div className="mt-7 pt-5 border-t border-white/10 flex flex-wrap justify-center gap-x-6 gap-y-2 text-xs font-mono-num text-[#C8F542]">
+                            {liveProofCounts.creations > 0 && (
+                              <a
+                                href="#student-creations"
+                                className="hover:underline"
+                              >
+                                {liveProofCounts.creations} Live Student{' '}
+                                {liveProofCounts.creations === 1
+                                  ? 'Creation'
+                                  : 'Creations'}
+                              </a>
+                            )}
+                            {liveProofCounts.testimonials > 0 && (
+                              <a
+                                href="#student-testimonials"
+                                className="hover:underline"
+                              >
+                                {liveProofCounts.testimonials} Published{' '}
+                                {liveProofCounts.testimonials === 1
+                                  ? 'Testimonial'
+                                  : 'Testimonials'}
+                              </a>
+                            )}
+                            {liveProofCounts.telegram > 0 && (
+                              <a
+                                href="#telegram-community-proof"
+                                className="hover:underline"
+                              >
+                                {liveProofCounts.telegram} Telegram{' '}
+                                {liveProofCounts.telegram === 1
+                                  ? 'Capture'
+                                  : 'Captures'}
+                              </a>
+                            )}
+                          </div>
+                        )}
+                    </div>
+                  )}
+
+                  {showRightCol && (
+                    <div className="mt-8 w-full max-w-sm mx-auto flex flex-col items-center gap-3">
+                      <a
+                        id="final-whatsapp-cta"
+                        href={whatsAppUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex w-full items-center justify-center gap-2.5 min-h-[54px] rounded-xl bg-[#C8F542] px-6 py-4 text-sm sm:text-base font-extrabold text-[#101323] hover:bg-[#d4f862] transition-colors cursor-pointer shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542] whitespace-nowrap"
+                      >
+                        <MessageSquare
+                          className="w-4 h-4 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>GET ACCESS NOW</span>
+                        <ArrowUpRight
+                          className="w-4 h-4 shrink-0"
+                          aria-hidden="true"
+                        />
+                      </a>
+                      <p className="text-center text-xs font-mono-num text-[#9BA3B8]">
+                        Private Telegram channel access · One-time membership,
+                        no monthly renewal
+                      </p>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
+            {bottomBlocks && (
+              <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mt-10 sm:mt-12">
+                {bottomBlocks}
+              </div>
+            )}
           </section>
+        );
+      }
+
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <ErrorBoundary>
+      <div className="min-h-screen bg-[#101323] text-[#F5F6F8] flex flex-col">
+        {/* Top Navigation Bar */}
+        <Header
+          whatsAppUrl={whatsAppUrl}
+          formattedActivePrice={formattedPrice}
+          copy={visibleHeaderCopy}
+        />
+
+        <main className="flex-1">
+          {visibleSections.map((sec) => renderPageSection(sec))}
         </main>
 
         {/* Introductory Offer Expired & One-Time Last Chance Recovery Modal (lazy-loaded on demand) */}
@@ -1667,7 +2317,7 @@ export default function App() {
           onNavigateAdmin={handleNavigateAdmin}
           formattedActivePrice={formattedPrice}
           copy={landingCopy.footer}
-          navLinks={landingCopy.header.navLinks}
+          navLinks={visibleHeaderCopy.navLinks}
         />
       </div>
     </ErrorBoundary>

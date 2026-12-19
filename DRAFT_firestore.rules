@@ -29,7 +29,9 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'statuspilot.dev@gmail.com';
+      return isVerifiedUser() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'statuspilot.dev@gmail.com';
     }
 
     function isAdmin() {
@@ -53,6 +55,42 @@ service cloud.firestore {
         'Student Creations',
         'General Website Media'
       ];
+    }
+
+    function isValidHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidSectionPalette(p) {
+      return p is map &&
+        p.keys().hasAll([
+          'presetId',
+          'background',
+          'surface',
+          'text',
+          'mutedText',
+          'accent',
+          'accentText',
+          'borderColor'
+        ]) &&
+        p.keys().hasOnly([
+          'presetId',
+          'background',
+          'surface',
+          'text',
+          'mutedText',
+          'accent',
+          'accentText',
+          'borderColor'
+        ]) &&
+        p.presetId is string && p.presetId.size() >= 1 && p.presetId.size() <= 64 &&
+        isValidHexColor(p.background) &&
+        isValidHexColor(p.surface) &&
+        isValidHexColor(p.text) &&
+        isValidHexColor(p.mutedText) &&
+        isValidHexColor(p.accent) &&
+        isValidHexColor(p.accentText) &&
+        isValidHexColor(p.borderColor);
     }
 
     function isValidAdminRecord(data, adminUid) {
@@ -190,6 +228,149 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidCourseNotificationsSetting(data, settingId) {
+      return data.keys().hasAll([
+          'settingId',
+          'enabled',
+          'intervalSeconds',
+          'displayDurationSeconds',
+          'recipientNames',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'settingId',
+          'enabled',
+          'intervalSeconds',
+          'displayDurationSeconds',
+          'recipientNames',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.settingId is string && data.settingId.size() >= 1 && data.settingId.size() <= 128 &&
+        data.settingId == settingId &&
+        data.enabled is bool &&
+        data.intervalSeconds is number && data.intervalSeconds >= 3 && data.intervalSeconds <= 60 &&
+        data.displayDurationSeconds is number && data.displayDurationSeconds >= 2 && data.displayDurationSeconds <= 15 &&
+        data.displayDurationSeconds < data.intervalSeconds &&
+        data.recipientNames is list && data.recipientNames.size() <= 200 &&
+        (data.recipientNames.size() == 0 || (
+          data.recipientNames[0] is string &&
+          data.recipientNames[0].size() >= 1 &&
+          data.recipientNames[0].size() <= 80
+        )) &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.updatedByUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLandingCopyOverride(data, fieldKey) {
+      return data.keys().hasAll([
+          'fieldKey',
+          'sectionId',
+          'value',
+          'isPublic',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'fieldKey',
+          'sectionId',
+          'value',
+          'isPublic',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.fieldKey is string && data.fieldKey.size() >= 1 && data.fieldKey.size() <= 128 &&
+        data.fieldKey == fieldKey &&
+        data.sectionId is string && data.sectionId.size() <= 32 &&
+        data.sectionId in [
+          'header',
+          'hero',
+          'problem',
+          'solution',
+          'proof',
+          'pricing',
+          'faq',
+          'final-cta',
+          'footer'
+        ] &&
+        data.value is string && data.value.size() <= 4000 &&
+        data.isPublic is bool && data.isPublic == true &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.updatedByUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPageBuilderSection(data, sectionId) {
+      return data.keys().hasAll([
+          'sectionId',
+          'kind',
+          'title',
+          'order',
+          'visible',
+          'isPublic',
+          'padding',
+          'palette',
+          'hiddenElements',
+          'blocks',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'sectionId',
+          'kind',
+          'title',
+          'anchorLabel',
+          'order',
+          'visible',
+          'isPublic',
+          'padding',
+          'palette',
+          'hiddenElements',
+          'blocks',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.sectionId is string && data.sectionId.size() >= 1 && data.sectionId.size() <= 128 &&
+        data.sectionId == sectionId &&
+        data.kind is string && data.kind.size() <= 16 && data.kind in ['builtin', 'custom'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        (!('anchorLabel' in data) || (data.anchorLabel is string && data.anchorLabel.size() <= 48)) &&
+        data.order is number && data.order >= 0 && data.order <= 500 &&
+        data.visible is bool &&
+        data.isPublic is bool && data.isPublic == true &&
+        data.padding is string && data.padding.size() <= 16 && data.padding in ['compact', 'normal', 'spacious'] &&
+        isValidSectionPalette(data.palette) &&
+        data.hiddenElements is list && data.hiddenElements.size() <= 40 &&
+        (data.hiddenElements.size() == 0 || (
+          data.hiddenElements[0] is string &&
+          data.hiddenElements[0].size() >= 1 &&
+          data.hiddenElements[0].size() <= 64
+        )) &&
+        data.blocks is list && data.blocks.size() <= 50 &&
+        (data.blocks.size() == 0 || (
+          data.blocks[0] is map &&
+          data.blocks[0].id is string &&
+          data.blocks[0].id.size() >= 1 &&
+          data.blocks[0].id.size() <= 128 &&
+          data.blocks[0].type is string &&
+          data.blocks[0].type.size() <= 32
+        )) &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.updatedByUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // Collection 1: /admins/{adminUid}
     match /admins/{adminUid} {
       allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
@@ -203,8 +384,8 @@ service cloud.firestore {
 
     // Collection 2: /mediaAssets/{assetId}
     match /mediaAssets/{assetId} {
-      allow get: if isValidId(assetId) && (existing().isPublic == true || isAdmin());
-      allow list: if existing().isPublic == true || isAdmin();
+      allow get: if isValidId(assetId) && (isAdmin() || (resource != null && existing().isPublic == true));
+      allow list: if isAdmin() || existing().isPublic == true;
 
       allow create: if isAdmin() &&
         isValidId(assetId) &&
@@ -249,8 +430,8 @@ service cloud.firestore {
 
     // Collection 3: /sectionAssignments/{slotId}
     match /sectionAssignments/{slotId} {
-      allow get: if isValidId(slotId) && (existing().visible == true || isAdmin());
-      allow list: if existing().visible == true || isAdmin();
+      allow get: if isValidId(slotId) && (isAdmin() || (resource != null && existing().visible == true));
+      allow list: if isAdmin() || existing().visible == true;
 
       allow create: if isAdmin() &&
         isValidId(slotId) &&
@@ -265,8 +446,12 @@ service cloud.firestore {
         incoming().sectionId == existing().sectionId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          // Action 1: Assign, replace, or remove an asset on a slot (with optional presentation settings)
+          // Action 1: Assign, replace, or remove an asset on a slot (with slot metadata and presentation settings)
           incoming().diff(existing()).affectedKeys().hasOnly([
+            'sectionName',
+            'slotLabel',
+            'expectedType',
+            'recommendedCategory',
             'assignedAssetId',
             'publicId',
             'secureUrl',
@@ -283,6 +468,11 @@ service cloud.firestore {
           ]) ||
           // Action 2: Toggle visibility, reorder slot, or update presentation settings
           incoming().diff(existing()).affectedKeys().hasOnly([
+            'sectionName',
+            'slotLabel',
+            'expectedType',
+            'recommendedCategory',
+            'posterUrl',
             'visible',
             'displayOrder',
             'focalPosition',
@@ -294,6 +484,96 @@ service cloud.firestore {
         );
 
       allow delete: if isAdmin() && isValidId(slotId);
+    }
+
+    // Collection 4: /siteSettings/{settingId}
+    match /siteSettings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(settingId) &&
+        isValidCourseNotificationsSetting(incoming(), settingId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(settingId) &&
+        isValidCourseNotificationsSetting(incoming(), settingId) &&
+        incoming().settingId == existing().settingId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'enabled',
+          'intervalSeconds',
+          'displayDurationSeconds',
+          'recipientNames',
+          'updatedByUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // Collection 5: /landingCopyOverrides/{fieldKey}
+    match /landingCopyOverrides/{fieldKey} {
+      allow get: if isValidId(fieldKey) && (isAdmin() || (resource != null && existing().isPublic == true));
+      allow list: if isAdmin() || existing().isPublic == true;
+
+      allow create: if isAdmin() &&
+        isValidId(fieldKey) &&
+        isValidLandingCopyOverride(incoming(), fieldKey) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(fieldKey) &&
+        isValidLandingCopyOverride(incoming(), fieldKey) &&
+        incoming().fieldKey == existing().fieldKey &&
+        incoming().sectionId == existing().sectionId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'value',
+          'updatedByUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(fieldKey);
+    }
+
+    // Collection 6: /pageBuilderSections/{sectionId}
+    match /pageBuilderSections/{sectionId} {
+      allow get: if isValidId(sectionId) && (isAdmin() || (resource != null && existing().isPublic == true));
+      allow list: if isAdmin() || existing().isPublic == true;
+
+      allow create: if isAdmin() &&
+        isValidId(sectionId) &&
+        isValidPageBuilderSection(incoming(), sectionId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(sectionId) &&
+        isValidPageBuilderSection(incoming(), sectionId) &&
+        incoming().sectionId == existing().sectionId &&
+        incoming().kind == existing().kind &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'anchorLabel',
+          'order',
+          'visible',
+          'padding',
+          'palette',
+          'hiddenElements',
+          'blocks',
+          'updatedByUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(sectionId);
     }
   }
 }

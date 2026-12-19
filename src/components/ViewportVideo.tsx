@@ -127,6 +127,7 @@ export interface ViewportVideoProps {
   className?: string;
   mediaClassName?: string;
   muted?: boolean;
+  preferUnmuted?: boolean;
   loop?: boolean;
   controls?: boolean;
   autoPlay?: boolean;
@@ -134,6 +135,10 @@ export interface ViewportVideoProps {
   priority?: VideoPriority;
   rootMargin?: string;
   videoRef?: React.MutableRefObject<HTMLVideoElement | null>;
+  onSoundStateChange?: (state: {
+    isMuted: boolean;
+    needsInteraction: boolean;
+  }) => void;
   onError?: () => void;
 }
 
@@ -142,7 +147,9 @@ export interface ViewportVideoProps {
  * 1. Always renders a lightweight WebP/AVIF poster <img> underneath so cards look crisp instantly.
  * 2. Uses IntersectionObserver + document.visibilityState + a strict global decoder budget
  *    (max 2 active <video> decoders on mobile, 3 on desktop) to prevent bandwidth/GPU spikes.
- * 3. Explicitly releases the browser media decoder when scrolled out of view or unmounted.
+ * 3. Supports sound-first autoplay (`preferUnmuted`) with automatic muted playback fallback
+ *    and immediate first-gesture unmute when browser autoplay policy restricts initial audio.
+ * 4. Explicitly releases the browser media decoder when scrolled out of view or unmounted.
  */
 export const ViewportVideo: React.FC<ViewportVideoProps> = React.memo(({
   src,
@@ -153,6 +160,7 @@ export const ViewportVideo: React.FC<ViewportVideoProps> = React.memo(({
   className = 'absolute inset-0 h-full w-full',
   mediaClassName = 'h-full w-full object-cover object-center',
   muted = true,
+  preferUnmuted = false,
   loop = true,
   controls = false,
   autoPlay = true,
@@ -160,10 +168,18 @@ export const ViewportVideo: React.FC<ViewportVideoProps> = React.memo(({
   priority = 'normal',
   rootMargin = '60px 40px 60px 40px',
   videoRef,
+  onSoundStateChange,
   onError,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const internalVideoRef = useRef<HTMLVideoElement | null>(null);
+  const onSoundStateChangeRef = useRef(onSoundStateChange);
+  onSoundStateChangeRef.current = onSoundStateChange;
+  const preferUnmutedRef = useRef(preferUnmuted);
+  preferUnmutedRef.current = preferUnmuted;
+  const mutedPropRef = useRef(muted);
+  mutedPropRef.current = muted;
+
   const [inViewport, setInViewport] = useState(priority === 'high');
   const [isDocumentVisible, setIsDocumentVisible] = useState(() =>
     typeof document === 'undefined' ? true : document.visibilityState !== 'hidden'
@@ -171,9 +187,12 @@ export const ViewportVideo: React.FC<ViewportVideoProps> = React.memo(({
   const [hasDecoderSlot, setHasDecoderSlot] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
-  // For hero high-priority videos with a crisp poster, defer downloading the multi-MB
+  // For hero high-priority videos without sound-on-entry, defer downloading the multi-MB
   // video stream until first visitor interaction or after initial LCP paint settles.
-  const shouldDeferInitialVideo = Boolean(priority === 'high' && posterUrl && !posterFailed);
+  // When preferUnmuted is enabled, arm immediately so sound starts as visitors enter.
+  const shouldDeferInitialVideo = Boolean(
+    priority === 'high' && posterUrl && !posterFailed && !preferUnmuted
+  );
   const [videoPlaybackArmed, setVideoPlaybackArmed] = useState(
     () => !shouldDeferInitialVideo
   );
@@ -285,27 +304,14 @@ export const ViewportVideo: React.FC<ViewportVideoProps> = React.memo(({
 
   const shouldMountVideo = wantsDecoder && hasDecoderSlot;
 
-  // Sync muted state without reloading or clearing src
-  useEffect(() => {
-    const el = internalVideoRef.current;
-    if (!shouldMountVideo || !el) return;
-    el.muted = muted;
-    if (!muted) {
-      const playPromise = el.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {});
-      }
-    }
-  }, [shouldMountVideo, muted]);
-
-  // Start autoplay on mount and explicitly release hardware decoder on unmount
+  // Mount / teardown video playback cleanly without reloading when only mute/sound props change
   useEffect(() => {
     const el = internalVideoRef.current;
     if (!shouldMountVideo || !el) {
       return;
     }
 
-    if (autoPlay) {
+    if (autoPlay && !preferUnmutedRef.current) {
       const playPromise = el.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(() => {
@@ -324,6 +330,144 @@ export const ViewportVideo: React.FC<ViewportVideoProps> = React.memo(({
       }
     };
   }, [shouldMountVideo, src, autoPlay]);
+
+  // Synchronize muted state & sound-first autoplay + first-gesture unlock without unloading src
+  useEffect(() => {
+    const el = internalVideoRef.current;
+    if (!shouldMountVideo || !el) {
+      return;
+    }
+
+    let cancelled = false;
+    let gestureListenersAttached = false;
+
+    const detachGestureUnlock = () => {
+      if (!gestureListenersAttached) return;
+      gestureListenersAttached = false;
+      window.removeEventListener('click', handleFirstUserGesture, true);
+      window.removeEventListener('touchend', handleFirstUserGesture, true);
+      window.removeEventListener('keydown', handleFirstUserGesture, true);
+    };
+
+    function handleFirstUserGesture(event: Event) {
+      if (cancelled || !el) return;
+      const target = event.target as Element | null;
+      // Let dedicated sound-toggle buttons handle their own mute/unmute state cleanly
+      if (
+        target &&
+        typeof target.closest === 'function' &&
+        target.closest('[data-sound-toggle="true"]')
+      ) {
+        return;
+      }
+      if (!preferUnmutedRef.current || mutedPropRef.current || !el.muted) {
+        detachGestureUnlock();
+        return;
+      }
+      el.muted = false;
+      el.volume = 1;
+      const unlockPromise = el.play();
+      if (unlockPromise && typeof unlockPromise.then === 'function') {
+        unlockPromise
+          .then(() => {
+            if (cancelled) return;
+            const actuallyMuted = el.muted;
+            onSoundStateChangeRef.current?.({
+              isMuted: actuallyMuted,
+              needsInteraction: actuallyMuted,
+            });
+            if (!actuallyMuted) {
+              detachGestureUnlock();
+            }
+          })
+          .catch(() => {
+            // Keep video smoothly playing muted until a trusted activation gesture succeeds
+            el.muted = true;
+            el.play().catch(() => {});
+          });
+      } else {
+        onSoundStateChangeRef.current?.({
+          isMuted: el.muted,
+          needsInteraction: el.muted,
+        });
+        if (!el.muted) {
+          detachGestureUnlock();
+        }
+      }
+    }
+
+    const attachGestureUnlock = () => {
+      if (gestureListenersAttached || cancelled) return;
+      gestureListenersAttached = true;
+      window.addEventListener('click', handleFirstUserGesture, true);
+      window.addEventListener('touchend', handleFirstUserGesture, true);
+      window.addEventListener('keydown', handleFirstUserGesture, true);
+    };
+
+    const wantsSound = Boolean(!muted && (preferUnmuted || !autoPlay));
+    if (wantsSound || !muted) {
+      el.muted = false;
+      el.volume = 1;
+      if (autoPlay) {
+        const playPromise = el.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise
+            .then(() => {
+              if (cancelled) return;
+              const isStillMuted = el.muted;
+              onSoundStateChangeRef.current?.({
+                isMuted: isStillMuted,
+                needsInteraction: isStillMuted,
+              });
+              if (isStillMuted && preferUnmuted) {
+                attachGestureUnlock();
+              }
+            })
+            .catch(() => {
+              if (cancelled) return;
+              // Browser autoplay policy blocked initial sound: keep video playing visually muted
+              // and immediately turn on sound on the visitor's next click, tap, or keypress.
+              el.muted = true;
+              onSoundStateChangeRef.current?.({
+                isMuted: true,
+                needsInteraction: true,
+              });
+              el.play().catch(() => {});
+              if (preferUnmuted) {
+                attachGestureUnlock();
+              }
+            });
+        } else {
+          onSoundStateChangeRef.current?.({
+            isMuted: el.muted,
+            needsInteraction: el.muted,
+          });
+        }
+      } else {
+        onSoundStateChangeRef.current?.({
+          isMuted: el.muted,
+          needsInteraction: false,
+        });
+      }
+    } else {
+      el.muted = true;
+      onSoundStateChangeRef.current?.({
+        isMuted: true,
+        needsInteraction: false,
+      });
+      if (autoPlay && el.paused) {
+        const playPromise = el.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {});
+        }
+      }
+    }
+
+    return () => {
+      cancelled = true;
+      detachGestureUnlock();
+    };
+  }, [shouldMountVideo, src, muted, preferUnmuted, autoPlay]);
 
   const assignVideoRef = (node: HTMLVideoElement | null) => {
     internalVideoRef.current = node;
@@ -364,9 +508,16 @@ export const ViewportVideo: React.FC<ViewportVideoProps> = React.memo(({
           controls={controls}
           autoPlay={autoPlay}
           playsInline
-          preload={isHighPriority ? 'metadata' : 'none'}
+          preload={preferUnmuted ? 'auto' : isHighPriority ? 'metadata' : 'none'}
           onLoadedData={() => setVideoReady(true)}
           onPlaying={() => setVideoReady(true)}
+          onVolumeChange={(e) => {
+            const target = e.currentTarget;
+            onSoundStateChangeRef.current?.({
+              isMuted: target.muted,
+              needsInteraction: target.muted && preferUnmutedRef.current && !mutedPropRef.current,
+            });
+          }}
           onError={() => {
             setVideoReady(false);
             if (onError) onError();

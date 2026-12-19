@@ -42,6 +42,8 @@ test('resolveLandingCopy merges overrides cleanly while keeping untouched defaul
     header_brand_name: 'AI Trick Weekly',
     hero_headline: 'Create Studio-Quality AI Videos Faster.',
     problem_card_01_title: 'Running Out of Free AI Credits Too Soon.',
+    problem_owner_headline: 'Meet the Creator Behind Weekly AI Tools',
+    problem_owner_achievements: 'Trained 1,200+ creators.\nTested 150+ AI workflows.',
     solution_headline: 'Every Tested AI Tool in One Private Hub.',
     proof_headline: 'Watch What Members Build With AI.',
     proof_feedback_1_title: 'Sarah built her first product commercial in 20 minutes.',
@@ -51,6 +53,9 @@ test('resolveLandingCopy merges overrides cleanly while keeping untouched defaul
     faq_1_question: 'Do I pay once or monthly?',
     faq_7_question: 'Is support available inside the group?',
     faq_7_answer: 'Yes, weekly guides and Q&A updates are posted directly inside Telegram.',
+    introducing_headline: 'Inside Weekly AI Tools Telegram Hub.',
+    student_creations_title: 'Verified Student Showcase Projects',
+    who_for_headline: 'Made for Builders & Creators.',
     final_cta_headline: 'Start Building With AI Right Now.',
     footer_copyright: 'AI Trick Weekly. All rights reserved.',
   });
@@ -65,6 +70,14 @@ test('resolveLandingCopy merges overrides cleanly while keeping untouched defaul
     resolved.problem.points[0].title,
     'Running Out of Free AI Credits Too Soon.'
   );
+  assert.equal(
+    resolved.problem.owner.headline,
+    'Meet the Creator Behind Weekly AI Tools'
+  );
+  assert.deepEqual(resolved.problem.owner.achievements, [
+    'Trained 1,200+ creators.',
+    'Tested 150+ AI workflows.',
+  ]);
   assert.equal(
     resolved.solution.headline,
     'Every Tested AI Tool in One Private Hub.'
@@ -84,6 +97,9 @@ test('resolveLandingCopy merges overrides cleanly while keeping untouched defaul
     resolved.proof.studentFeedback.slots[3].label,
     'Tunde shared his studio character animation workflow.'
   );
+  assert.equal(resolved.introducing.headline, 'Inside Weekly AI Tools Telegram Hub.');
+  assert.equal(resolved.studentCreations.title, 'Verified Student Showcase Projects');
+  assert.equal(resolved.whoItsFor.headline, 'Made for Builders & Creators.');
   assert.equal(
     resolved.pricing.headline,
     'Lock In Lifetime Early Access Today.'

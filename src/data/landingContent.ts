@@ -68,18 +68,26 @@ export interface FaqEntry {
 }
 
 /**
- * The redesigned conversion-focused public landing page contains ONLY these 7 sections
- * in this exact sequence.
+ * The restructured 13-section conversion-focused public landing page follows
+ * this exact top-to-bottom sequence.
  */
 export const PUBLIC_SECTION_ORDER = [
   'hero',
+  'ai-visual-showcase',
   'the-problem',
+  'introducing-weekly-ai-tools',
   'the-solution',
-  'testimonials-and-proof',
+  'student-creations',
+  'student-testimonials',
+  'telegram-community-proof',
+  'who-its-for',
+  'what-members-receive',
   'pricing-and-offer',
   'faq',
   'final-cta',
 ] as const;
+
+export type BuiltInPublicSectionId = (typeof PUBLIC_SECTION_ORDER)[number];
 
 export const MEMBERSHIP_PRICE_NAIRA = 2000;
 
@@ -125,7 +133,7 @@ export const HERO_COPY = {
   subheadline:
     'Discover the AI tools, creative techniques and powerful resources that can help you create stunning videos, images, animations and advertisements.',
   offerBadge: 'LIMITED-TIME ACCESS OFFER',
-  ctaLabel: 'GET ACCESS NOW →',
+  ctaLabel: 'GET ACCESS NOW',
   secondaryCtaLabel: 'See What You Get Inside',
   priceIndicator: 'One-time payment.',
   countdownHeading: 'OFFER ENDS IN:',
@@ -247,10 +255,44 @@ export const PROBLEM_POINTS: ProblemPoint[] = [
 ];
 
 // ============================================================================
-// 3. THE SOLUTION: WHAT YOU GET
+// 4. INTRODUCING WEEKLY AI TOOLS
+// ============================================================================
+export const INTRODUCING_WEEKLY_AI_TOOLS_COPY = {
+  kicker: 'INTRODUCING WEEKLY AI TOOLS',
+  headline: 'One Private Channel Dedicated to Practical AI Creation.',
+  paragraphs: [
+    'Instead of spending hours hunting across scattered social feeds for tools that stop working after two prompts, Weekly AI Tools brings tested resources, clear walkthroughs, and creative techniques together inside a single organized Telegram channel.',
+    'You can browse by category, watch how real workflows come together step by step, and discover tools you can run right from your phone or computer.',
+  ],
+  pillars: [
+    {
+      number: '01',
+      title: 'Tested Tools Without the Guesswork',
+      description:
+        'See which AI platforms work well for videos, images, talking characters, and brand visuals before you waste hours signing up everywhere.',
+    },
+    {
+      number: '02',
+      title: 'Step-by-Step Practical Guidance',
+      description:
+        'Learn how prompts, scene transitions, consistent characters, and editing steps fit together so your outputs look intentional.',
+    },
+    {
+      number: '03',
+      title: 'Searchable Telegram Archive',
+      description:
+        'Every tutorial, breakdown, and weekly discovery stays organized inside Telegram so you can revisit any resource whenever you need it.',
+    },
+  ],
+  ctaLabel: 'GET ACCESS NOW',
+  subtext: 'Private Telegram channel · One-time membership access.',
+};
+
+// ============================================================================
+// 5. WHAT MEMBERS CAN CREATE AND DISCOVER
 // ============================================================================
 export const SOLUTION_SECTION_COPY = {
-  kicker: 'THE SOLUTION',
+  kicker: 'WHAT MEMBERS CAN CREATE AND DISCOVER',
   headline:
     'Stop Searching for AI Tools. Start Discovering What You Can Create.',
   paragraphs: [
@@ -550,6 +592,57 @@ export const PROOF_AREAS = {
       },
     ],
   },
+  studentCreations: {
+    areaId: 'student-creations',
+    areaTag: '06 · STUDENT CREATIONS',
+    title: 'Student Creations and Project Showcase',
+    description:
+      'Explore genuine AI videos, images, animations, and creative advertisement projects shared by members practicing what they learn inside Weekly AI Tools.',
+    emptyNote:
+      'Genuine student-generated media uploaded from the Admin Student Proof Manager appears here automatically.',
+    slots: [
+      {
+        id: 'student-creation-slot-1',
+        slotId: 'student-creation-1',
+        categoryKey: 'ai-videos' as const,
+        categoryLabel: 'AI Videos',
+        label: 'Student AI Video Project',
+        caption: 'Student-created AI video demonstrating scene composition and motion.',
+        spec: 'Empty student creation slot · Upload genuine student AI video or visual in Admin Student Proof Manager',
+        aspectRatio: '16:9' as const,
+      },
+      {
+        id: 'student-creation-slot-2',
+        slotId: 'student-creation-2',
+        categoryKey: 'images-animations' as const,
+        categoryLabel: 'Images & Animations',
+        label: 'Student AI Image & Animation',
+        caption: 'Student-generated AI image or animated character project.',
+        spec: 'Empty student creation slot · Upload genuine student AI image or animation in Admin Student Proof Manager',
+        aspectRatio: '4:3' as const,
+      },
+      {
+        id: 'student-creation-slot-3',
+        slotId: 'student-creation-3',
+        categoryKey: 'ai-ads' as const,
+        categoryLabel: 'AI Ads & Projects',
+        label: 'Student AI Advertisement Project',
+        caption: 'Student-produced product advert or promotional creative concept.',
+        spec: 'Empty student creation slot · Upload genuine student AI ad project in Admin Student Proof Manager',
+        aspectRatio: '16:9' as const,
+      },
+      {
+        id: 'student-creation-slot-4',
+        slotId: 'student-creation-4',
+        categoryKey: 'ai-videos' as const,
+        categoryLabel: 'AI Videos',
+        label: 'Student Creative Showcase',
+        caption: 'Creative AI visual experiment built using shared workflows.',
+        spec: 'Empty student creation slot · Upload genuine student creative project in Admin Student Proof Manager',
+        aspectRatio: '4:3' as const,
+      },
+    ],
+  },
   telegramScreenshots: {
     areaId: 'proof-area-screenshots',
     areaTag: '03 · Inside the Channel',
@@ -585,6 +678,66 @@ export const PROOF_AREAS = {
       },
     ],
   },
+};
+
+export const STUDENT_CREATION_CATEGORIES = [
+  { key: 'all', label: 'All Projects' },
+  { key: 'ai-videos', label: 'AI Videos' },
+  { key: 'images-animations', label: 'Images & Animations' },
+  { key: 'ai-ads', label: 'AI Ads & Projects' },
+] as const;
+
+export const STUDENT_TESTIMONIAL_CATEGORIES = [
+  { key: 'all', label: 'All Feedback' },
+  { key: 'whatsapp', label: 'WhatsApp Feedback' },
+  { key: 'comments', label: 'Student Comments' },
+  { key: 'experiences', label: 'Learning Experiences' },
+] as const;
+
+export const TELEGRAM_PROOF_CATEGORIES = [
+  { key: 'all', label: 'All Captures' },
+  { key: 'channel', label: 'Channel Previews' },
+  { key: 'conversations', label: 'Learning Conversations' },
+  { key: 'resources', label: 'Shared Resources' },
+] as const;
+
+// ============================================================================
+// 9. WHO THE MEMBERSHIP IS FOR
+// ============================================================================
+export const WHO_ITS_FOR_COPY = {
+  kicker: 'WHO THE MEMBERSHIP IS FOR',
+  headline: 'Built for People Who Want to Create — Not Just Scroll.',
+  subheadline:
+    'Whether you are opening your first AI tool or trying to turn raw clips into clean commercials, Weekly AI Tools gives you practical starting points.',
+  profiles: [
+    {
+      number: '01',
+      title: 'Curious Beginners',
+      description:
+        'You want to start generating AI videos, images, and talking portraits without drowning in confusing technical jargon.',
+    },
+    {
+      number: '02',
+      title: 'Content Creators & Storytellers',
+      description:
+        'You create reels, short films, or visual stories and need consistent characters, smoother pacing, and fresh visual ideas.',
+    },
+    {
+      number: '03',
+      title: 'Small Brands & Marketers',
+      description:
+        'You want to produce scroll-stopping product commercials, promotional visuals, and creative campaigns without studio budgets.',
+    },
+    {
+      number: '04',
+      title: 'Busy Learners Who Value Curation',
+      description:
+        'You prefer tested AI tools, clear walkthroughs, and weekly updates organized in one Telegram space instead of endless searching.',
+    },
+  ],
+  honestNoteTitle: 'An Honest Note Before You Join',
+  honestNote:
+    'Weekly AI Tools is a practical learning and resource membership—not an overnight shortcut button. Your creative results grow as you test the shared tools, apply the prompting breakdowns, and practice building projects step by step.',
 };
 
 export const PROOF_CLOSING_COPY = {

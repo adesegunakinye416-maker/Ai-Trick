@@ -147,6 +147,9 @@ test('firestore.rules contains all Eight Pillars invariants and collections', ()
   assert.ok(rulesSource.includes('match /admins/{adminUid}'));
   assert.ok(rulesSource.includes('match /mediaAssets/{assetId}'));
   assert.ok(rulesSource.includes('match /sectionAssignments/{slotId}'));
+  assert.ok(rulesSource.includes('match /pageBuilderSections/{sectionId}'));
+  assert.ok(rulesSource.includes('isValidPageBuilderSection'));
+  assert.ok(rulesSource.includes('isValidSectionPalette'));
   assert.ok(rulesSource.includes('request.auth.token.email_verified == true'));
   assert.ok(rulesSource.includes("'focalPosition'"));
   assert.ok(rulesSource.includes("'objectFit'"));

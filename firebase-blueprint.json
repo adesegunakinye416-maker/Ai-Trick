@@ -403,6 +403,98 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PageBuilderSection": {
+      "title": "PageBuilderSection",
+      "description": "Modular drag-and-drop page builder section configuration including order, visibility, custom color palette, hidden built-in elements, and custom content blocks.",
+      "type": "object",
+      "properties": {
+        "sectionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique section ID matching either a built-in section ID or custom-sec-* ID."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["builtin", "custom"],
+          "description": "Indicates whether this section is built-in or user-created."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Human-readable section title shown in Admin Builder and optional custom headers."
+        },
+        "anchorLabel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 48,
+          "description": "Short navigation anchor label."
+        },
+        "order": {
+          "type": "number",
+          "description": "Vertical position order of this section on the landing page (0-500)."
+        },
+        "visible": {
+          "type": "boolean",
+          "description": "Whether this section is shown on the public landing page."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Marks the section configuration readable by public landing page visitors."
+        },
+        "padding": {
+          "type": "string",
+          "enum": ["compact", "normal", "spacious"],
+          "description": "Section vertical spacing preset."
+        },
+        "palette": {
+          "type": "object",
+          "description": "Custom color palette object with background, surface, text, mutedText, accent, accentText, and borderColor hex strings."
+        },
+        "hiddenElements": {
+          "type": "array",
+          "description": "Bounded list (max 40) of built-in element IDs hidden within this section."
+        },
+        "blocks": {
+          "type": "array",
+          "description": "Bounded list (max 50) of custom drag-and-drop content blocks (write-ups, single media, paired mobile images, countdown, CTA, bullets)."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin UID who last published this section configuration."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "sectionId",
+        "kind",
+        "title",
+        "order",
+        "visible",
+        "isPublic",
+        "padding",
+        "palette",
+        "hiddenElements",
+        "blocks",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -425,6 +517,10 @@
     "/landingCopyOverrides/{fieldKey}": {
       "schema": { "$ref": "#/entities/LandingCopyOverride" },
       "description": "Admin-managed text overrides for every write-up across all landing page sections."
+    },
+    "/pageBuilderSections/{sectionId}": {
+      "schema": { "$ref": "#/entities/PageBuilderSection" },
+      "description": "Admin-managed drag-and-drop page builder layout, visibility, color palettes, element toggles, and custom content blocks."
     }
   }
 }

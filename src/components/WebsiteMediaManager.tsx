@@ -243,7 +243,7 @@ const SlotThumbnailPreview: React.FC<SlotThumbnailProps> = ({
             referrerPolicy="no-referrer"
             loading="lazy"
             onError={() => setFailedUrl(thumbSrc)}
-            className={`h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
+            className="h-full w-full object-contain object-center"
           />
         )}
 

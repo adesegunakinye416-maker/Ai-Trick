@@ -3,6 +3,7 @@ import {
   FAQ_SECTION_COPY,
   FINAL_CTA_COPY,
   HERO_COPY,
+  INTRODUCING_WEEKLY_AI_TOOLS_COPY,
   PRICING_BENEFITS_COPY,
   PRICING_CARD_COPY,
   PRICING_FINAL_CONVERSION_COPY,
@@ -18,6 +19,7 @@ import {
   SOLUTION_CLOSING_COPY,
   SOLUTION_SECTION_COPY,
   WEEKLY_DISCOVERY_COPY,
+  WHO_ITS_FOR_COPY,
   type FaqEntry,
   type PricingBenefitItem,
   type PricingJoinStep,
@@ -28,7 +30,7 @@ import {
 export const LANDING_COPY_STORAGE_KEY = 'weekly_ai_tools_landing_copy_v1';
 export const LANDING_COPY_UPDATED_EVENT = 'weekly-ai-tools-landing-copy-updated';
 export const MAX_LANDING_COPY_VALUE_LENGTH = 4000;
-export const MAX_LANDING_COPY_KEYS = 250;
+export const MAX_LANDING_COPY_KEYS = 300;
 
 export type LandingCopySectionId =
   | 'header'
@@ -138,22 +140,22 @@ export const LANDING_COPY_FIELDS: LandingCopyFieldDefinition[] = [
     key: 'header_nav_problem',
     sectionId: 'header',
     groupLabel: 'Navigation Links',
-    label: 'Nav Link 1 (The Problem)',
-    defaultValue: 'The Problem',
+    label: 'Nav Link 1 (Showcase)',
+    defaultValue: 'Showcase',
   },
   {
     key: 'header_nav_solution',
     sectionId: 'header',
     groupLabel: 'Navigation Links',
-    label: 'Nav Link 2 (What You Get)',
-    defaultValue: 'What You Get',
+    label: 'Nav Link 2 (Inside)',
+    defaultValue: 'Inside',
   },
   {
     key: 'header_nav_proof',
     sectionId: 'header',
     groupLabel: 'Navigation Links',
-    label: 'Nav Link 3 (Member Proof)',
-    defaultValue: 'Member Proof',
+    label: 'Nav Link 3 (Proof)',
+    defaultValue: 'Proof',
   },
   {
     key: 'header_nav_offer',
@@ -283,6 +285,46 @@ export const LANDING_COPY_FIELDS: LandingCopyFieldDefinition[] = [
     },
   ]),
   {
+    key: 'problem_owner_eyebrow',
+    sectionId: 'problem',
+    groupLabel: 'Owner & Brand Introduction',
+    label: 'Brand Section Eyebrow',
+    defaultValue: 'MEET THE BRAND BEHIND WEEKLY AI TOOLS',
+  },
+  {
+    key: 'problem_owner_headline',
+    sectionId: 'problem',
+    groupLabel: 'Owner & Brand Introduction',
+    label: 'Brand Introduction Headline',
+    defaultValue: 'Built From Hands-On Testing So You Never Waste Time Guessing',
+  },
+  {
+    key: 'problem_owner_name_role',
+    sectionId: 'problem',
+    groupLabel: 'Owner & Brand Introduction',
+    label: 'Owner Name & Brand Role',
+    defaultValue: 'Founder & Lead Curator · Weekly AI Tools',
+  },
+  {
+    key: 'problem_owner_story',
+    sectionId: 'problem',
+    groupLabel: 'Owner & Brand Introduction',
+    label: 'About the Owner & Brand Mission',
+    multiline: true,
+    defaultValue:
+      'We built Weekly AI Tools after seeing creators, entrepreneurs, and everyday learners burn hours and subscription money testing AI platforms that look impressive in ads but fail when it comes to real projects.',
+  },
+  {
+    key: 'problem_owner_achievements',
+    sectionId: 'problem',
+    groupLabel: 'Owner & Brand Introduction',
+    label: 'What the Brand Has Done (Highlights — one point per line)',
+    helperText: 'Each new line renders as a clean highlight item beside your brand image.',
+    multiline: true,
+    defaultValue:
+      'Reviewed and battle-tested hundreds of AI video, image, character animation, and voice workflows before ever recommending a single tool.\nCreated step-by-step creative workflows enabling everyday beginners to produce studio-grade visuals, talking characters, and short-form ad creatives.\nBuilt an active private Telegram library delivering weekly tool breakdowns, working prompts, and guided updates in one organized home.',
+  },
+  {
     key: 'problem_closing_statement',
     sectionId: 'problem',
     groupLabel: 'Problem Closing Banner',
@@ -405,6 +447,50 @@ export const LANDING_COPY_FIELDS: LandingCopyFieldDefinition[] = [
     helperText: 'Use {PRICE} to insert the live membership price automatically.',
     defaultValue: SOLUTION_CLOSING_COPY.subtextTemplate,
   },
+  {
+    key: 'introducing_kicker',
+    sectionId: 'solution',
+    groupLabel: 'Introducing Weekly AI Tools',
+    label: 'Intro Section Kicker',
+    defaultValue: INTRODUCING_WEEKLY_AI_TOOLS_COPY.kicker,
+  },
+  {
+    key: 'introducing_headline',
+    sectionId: 'solution',
+    groupLabel: 'Introducing Weekly AI Tools',
+    label: 'Intro Section Headline',
+    defaultValue: INTRODUCING_WEEKLY_AI_TOOLS_COPY.headline,
+  },
+  {
+    key: 'introducing_paragraph_1',
+    sectionId: 'solution',
+    groupLabel: 'Introducing Weekly AI Tools',
+    label: 'Intro Paragraph 1',
+    multiline: true,
+    defaultValue: INTRODUCING_WEEKLY_AI_TOOLS_COPY.paragraphs[0],
+  },
+  {
+    key: 'introducing_paragraph_2',
+    sectionId: 'solution',
+    groupLabel: 'Introducing Weekly AI Tools',
+    label: 'Intro Paragraph 2',
+    multiline: true,
+    defaultValue: INTRODUCING_WEEKLY_AI_TOOLS_COPY.paragraphs[1],
+  },
+  {
+    key: 'introducing_cta_label',
+    sectionId: 'solution',
+    groupLabel: 'Introducing Weekly AI Tools',
+    label: 'Intro CTA Label',
+    defaultValue: INTRODUCING_WEEKLY_AI_TOOLS_COPY.ctaLabel,
+  },
+  {
+    key: 'introducing_subtext',
+    sectionId: 'solution',
+    groupLabel: 'Introducing Weekly AI Tools',
+    label: 'Intro Subtext',
+    defaultValue: INTRODUCING_WEEKLY_AI_TOOLS_COPY.subtext,
+  },
 
   // =========================================================================
   // SECTION 3: PROOF & RESULTS
@@ -507,6 +593,32 @@ export const LANDING_COPY_FIELDS: LandingCopyFieldDefinition[] = [
       defaultValue: slot.summary,
     },
   ]),
+  {
+    key: 'proof_characters_after_tag',
+    sectionId: 'proof',
+    groupLabel: 'Image After "04 · Characters & Animation"',
+    label: 'Optional Eyebrow Tag',
+    helperText:
+      'Small label above the image placed directly below "04 · Characters & Animation".',
+    defaultValue: 'CHARACTERS & ANIMATION SPOTLIGHT',
+  },
+  {
+    key: 'proof_characters_after_title',
+    sectionId: 'proof',
+    groupLabel: 'Image After "04 · Characters & Animation"',
+    label: 'Optional Image Headline',
+    helperText: 'Optional title shown with the image (leave blank for image-only).',
+    defaultValue: '',
+  },
+  {
+    key: 'proof_characters_after_caption',
+    sectionId: 'proof',
+    groupLabel: 'Image After "04 · Characters & Animation"',
+    label: 'Optional Image Caption / Write-Up',
+    multiline: true,
+    helperText: 'Optional short description displayed underneath the image.',
+    defaultValue: '',
+  },
   {
     key: 'proof_feedback_tag',
     sectionId: 'proof',
@@ -672,6 +784,28 @@ export const LANDING_COPY_FIELDS: LandingCopyFieldDefinition[] = [
     groupLabel: 'Proof Closing Dark Banner',
     label: 'Renewal Note',
     defaultValue: PROOF_CLOSING_COPY.renewalNote,
+  },
+  {
+    key: 'student_creations_tag',
+    sectionId: 'proof',
+    groupLabel: 'Student Creations Showcase',
+    label: 'Section Tag',
+    defaultValue: PROOF_AREAS.studentCreations.areaTag,
+  },
+  {
+    key: 'student_creations_title',
+    sectionId: 'proof',
+    groupLabel: 'Student Creations Showcase',
+    label: 'Section Headline',
+    defaultValue: PROOF_AREAS.studentCreations.title,
+  },
+  {
+    key: 'student_creations_description',
+    sectionId: 'proof',
+    groupLabel: 'Student Creations Showcase',
+    label: 'Section Description',
+    multiline: true,
+    defaultValue: PROOF_AREAS.studentCreations.description,
   },
 
   // =========================================================================
@@ -860,6 +994,28 @@ export const LANDING_COPY_FIELDS: LandingCopyFieldDefinition[] = [
     label: 'Note Below CTA',
     helperText: 'Use {PRICE} to insert the live membership price automatically.',
     defaultValue: PRICING_FINAL_CONVERSION_COPY.belowCtaTemplate,
+  },
+  {
+    key: 'who_for_kicker',
+    sectionId: 'pricing',
+    groupLabel: 'Who The Membership Is For',
+    label: 'Section Kicker',
+    defaultValue: WHO_ITS_FOR_COPY.kicker,
+  },
+  {
+    key: 'who_for_headline',
+    sectionId: 'pricing',
+    groupLabel: 'Who The Membership Is For',
+    label: 'Section Headline',
+    defaultValue: WHO_ITS_FOR_COPY.headline,
+  },
+  {
+    key: 'who_for_subheadline',
+    sectionId: 'pricing',
+    groupLabel: 'Who The Membership Is For',
+    label: 'Section Subheadline',
+    multiline: true,
+    defaultValue: WHO_ITS_FOR_COPY.subheadline,
   },
 
   // =========================================================================
@@ -1115,6 +1271,13 @@ export interface ResolvedLandingCopy {
     headline: string;
     introParagraphs: string[];
     points: ProblemPoint[];
+    owner: {
+      eyebrow: string;
+      headline: string;
+      nameRole: string;
+      story: string;
+      achievements: string[];
+    };
     closingStatement: string;
     closingSubtext: string;
     closingButtonLabel: string;
@@ -1153,6 +1316,11 @@ export interface ResolvedLandingCopy {
           hasCustomLabel?: boolean;
         }
       >;
+      charactersAfterImage: {
+        tag: string;
+        title: string;
+        caption: string;
+      };
     };
     studentFeedback: {
       areaId: string;
@@ -1223,6 +1391,30 @@ export interface ResolvedLandingCopy {
     ctaLabel: string;
     belowCtaTemplate: string;
   };
+  introducing: {
+    kicker: string;
+    headline: string;
+    paragraphs: string[];
+    pillars: typeof INTRODUCING_WEEKLY_AI_TOOLS_COPY.pillars;
+    ctaLabel: string;
+    subtext: string;
+  };
+  studentCreations: {
+    areaId: string;
+    areaTag: string;
+    title: string;
+    description: string;
+    emptyNote: string;
+    slots: typeof PROOF_AREAS.studentCreations.slots;
+  };
+  whoItsFor: {
+    kicker: string;
+    headline: string;
+    subheadline: string;
+    profiles: typeof WHO_ITS_FOR_COPY.profiles;
+    honestNoteTitle: string;
+    honestNote: string;
+  };
   footer: {
     brandName: string;
     descriptionTemplate: string;
@@ -1259,9 +1451,9 @@ export function resolveLandingCopy(
     header: {
       brandName: t('header_brand_name'),
       navLinks: [
-        { label: t('header_nav_problem'), href: '#the-problem' },
-        { label: t('header_nav_solution'), href: '#the-solution' },
-        { label: t('header_nav_proof'), href: '#testimonials-and-proof' },
+        { label: t('header_nav_problem'), href: '#ai-visual-showcase' },
+        { label: t('header_nav_solution'), href: '#introducing-weekly-ai-tools' },
+        { label: t('header_nav_proof'), href: '#student-creations' },
         { label: t('header_nav_offer'), href: '#pricing-and-offer' },
         { label: t('header_nav_faq'), href: '#faq' },
       ],
@@ -1287,6 +1479,16 @@ export function resolveLandingCopy(
         highlightText: t(`problem_card_${pt.number}_highlight`),
         description: t(`problem_card_${pt.number}_description`),
       })),
+      owner: {
+        eyebrow: t('problem_owner_eyebrow'),
+        headline: t('problem_owner_headline'),
+        nameRole: t('problem_owner_name_role'),
+        story: t('problem_owner_story'),
+        achievements: t('problem_owner_achievements')
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean),
+      },
       closingStatement: t('problem_closing_statement'),
       closingSubtext: t('problem_closing_subtext'),
       closingButtonLabel: t('problem_closing_button'),
@@ -1341,6 +1543,11 @@ export function resolveLandingCopy(
             summary: t(`proof_creation_${slot.genreNumber}_summary`),
           };
         }),
+        charactersAfterImage: {
+          tag: t('proof_characters_after_tag'),
+          title: t('proof_characters_after_title'),
+          caption: t('proof_characters_after_caption'),
+        },
       },
       studentFeedback: {
         areaId: PROOF_AREAS.studentFeedback.areaId,
@@ -1433,6 +1640,33 @@ export function resolveLandingCopy(
       subheadline: t('final_cta_subheadline'),
       ctaLabel: t('final_cta_button'),
       belowCtaTemplate: t('final_cta_below_note'),
+    },
+    introducing: {
+      kicker: t('introducing_kicker'),
+      headline: t('introducing_headline'),
+      paragraphs: [
+        t('introducing_paragraph_1'),
+        t('introducing_paragraph_2'),
+      ],
+      pillars: INTRODUCING_WEEKLY_AI_TOOLS_COPY.pillars,
+      ctaLabel: t('introducing_cta_label'),
+      subtext: t('introducing_subtext'),
+    },
+    studentCreations: {
+      areaId: PROOF_AREAS.studentCreations.areaId,
+      areaTag: t('student_creations_tag'),
+      title: t('student_creations_title'),
+      description: t('student_creations_description'),
+      emptyNote: PROOF_AREAS.studentCreations.emptyNote,
+      slots: PROOF_AREAS.studentCreations.slots,
+    },
+    whoItsFor: {
+      kicker: t('who_for_kicker'),
+      headline: t('who_for_headline'),
+      subheadline: t('who_for_subheadline'),
+      profiles: WHO_ITS_FOR_COPY.profiles,
+      honestNoteTitle: WHO_ITS_FOR_COPY.honestNoteTitle,
+      honestNote: WHO_ITS_FOR_COPY.honestNote,
     },
     footer: {
       brandName: t('footer_brand_name'),

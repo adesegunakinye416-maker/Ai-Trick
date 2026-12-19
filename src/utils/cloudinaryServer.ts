@@ -15,10 +15,16 @@ export const MAX_TOTAL_VIDEO_BYTES = 100 * 1024 * 1024; // 100 MB total video si
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/jpeg',
   'image/jpg',
+  'image/pjpeg',
   'image/png',
   'image/webp',
   'image/gif',
   'image/avif',
+  'image/heic',
+  'image/heif',
+  'image/bmp',
+  'image/x-ms-bmp',
+  'image/tiff',
 ]);
 
 const ALLOWED_VIDEO_MIME_TYPES = new Set([
@@ -34,7 +40,7 @@ const ALLOWED_VIDEO_MIME_TYPES = new Set([
   'video/mpeg',
 ]);
 
-const IMAGE_EXTENSION_RE = /\.(jpe?g|png|webp|gif|avif)$/i;
+const IMAGE_EXTENSION_RE = /\.(jpe?g|jfif|png|webp|gif|avif|heic|heif|bmp|tiff?)$/i;
 const VIDEO_EXTENSION_RE = /\.(mp4|webm|mov|m4v|ogv|mkv|3gp|avi)$/i;
 
 /**
@@ -106,29 +112,42 @@ function classifyMediaFile(input: {
   mimeType: string;
   requestedResourceType?: string;
 }): ServerProxyUploadValidation {
-  const safeFilename = sanitizeUploadFilename(input.filename);
+  let safeFilename = sanitizeUploadFilename(input.filename);
   const normalizedMime = (input.mimeType || '').toLowerCase().split(';')[0].trim();
 
-  const isImageByMime = ALLOWED_IMAGE_MIME_TYPES.has(normalizedMime);
-  const isVideoByMime = ALLOWED_VIDEO_MIME_TYPES.has(normalizedMime);
+  const isSvg =
+    normalizedMime === 'image/svg+xml' || /\.svg$/i.test(safeFilename);
+  if (isSvg) {
+    return {
+      valid: false,
+      error:
+        'SVG files are not supported. Upload a JPG, PNG, WEBP, GIF, AVIF, or HEIC image.',
+    };
+  }
+
+  const isImageByMime =
+    ALLOWED_IMAGE_MIME_TYPES.has(normalizedMime) ||
+    normalizedMime.startsWith('image/');
+  const isVideoByMime =
+    ALLOWED_VIDEO_MIME_TYPES.has(normalizedMime) ||
+    normalizedMime.startsWith('video/');
   const isImageByExt = IMAGE_EXTENSION_RE.test(safeFilename);
   const isVideoByExt = VIDEO_EXTENSION_RE.test(safeFilename);
 
   const isImage =
     isImageByMime ||
-    ((!normalizedMime || normalizedMime === 'application/octet-stream') && isImageByExt) ||
-    (normalizedMime.startsWith('image/') && isImageByExt);
+    ((!normalizedMime || normalizedMime === 'application/octet-stream') && isImageByExt);
 
   const isVideo =
-    isVideoByMime ||
-    ((!normalizedMime || normalizedMime === 'application/octet-stream') && isVideoByExt) ||
-    (normalizedMime.startsWith('video/') && isVideoByExt);
+    !isImage &&
+    (isVideoByMime ||
+      ((!normalizedMime || normalizedMime === 'application/octet-stream') && isVideoByExt));
 
   if (!isImage && !isVideo) {
     return {
       valid: false,
       error:
-        'Unsupported file format. Upload a JPG, PNG, WEBP, GIF, AVIF image or MP4, WEBM, MOV, MKV, 3GP video.',
+        'Unsupported file format. Upload a JPG, PNG, WEBP, GIF, AVIF, or HEIC image or MP4, WEBM, MOV, MKV, 3GP video.',
     };
   }
 
@@ -152,6 +171,32 @@ function classifyMediaFile(input: {
       valid: false,
       error: 'Expected a video file for this upload.',
     };
+  }
+
+  if (resourceType === 'image' && !isImageByExt) {
+    const ext =
+      normalizedMime === 'image/png'
+        ? 'png'
+        : normalizedMime === 'image/webp'
+        ? 'webp'
+        : normalizedMime === 'image/gif'
+        ? 'gif'
+        : normalizedMime === 'image/avif'
+        ? 'avif'
+        : normalizedMime === 'image/heic' || normalizedMime === 'image/heif'
+        ? 'heic'
+        : 'jpg';
+    const base = safeFilename.replace(/\.bin$/i, '') || 'upload';
+    safeFilename = `${base}.${ext}`;
+  } else if (resourceType === 'video' && !isVideoByExt) {
+    const ext =
+      normalizedMime === 'video/webm'
+        ? 'webm'
+        : normalizedMime === 'video/quicktime'
+        ? 'mov'
+        : 'mp4';
+    const base = safeFilename.replace(/\.bin$/i, '') || 'upload';
+    safeFilename = `${base}.${ext}`;
   }
 
   const fallbackMime =

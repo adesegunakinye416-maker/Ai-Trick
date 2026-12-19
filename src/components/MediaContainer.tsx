@@ -1,13 +1,17 @@
-import React, { useEffect, useState } from 'react';
-import { Layers, Play, FileText, Image as ImageIcon } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Layers, Play, FileText, Image as ImageIcon, Volume2, VolumeX } from 'lucide-react';
 import {
   SectionAssignmentRecord,
-  getOptimizedCloudinaryUrl,
   getCloudinaryResponsiveImageAttrs,
-  getCloudinaryVideoPosterUrl,
 } from '../utils/mediaLibrary';
+import {
+  buildMediaCandidateUrls,
+  buildPosterCandidateUrls,
+} from '../utils/mediaFallback';
 import { resolveSlotPresentation } from '../utils/websiteMediaManager';
 import { ViewportVideo } from './ViewportVideo';
+import heroFallbackDesktop from '../assets/images/ai_video_world_1080.webp';
+import heroFallbackMobile from '../assets/images/ai_video_world_560.webp';
 
 export interface MediaContainerProps {
   slotId?: string;
@@ -22,8 +26,10 @@ export interface MediaContainerProps {
   annotation?: string;
   edgeToEdgeMobile?: boolean;
   autoPlayMuted?: boolean;
+  allowSoundOnEntry?: boolean;
   blendEdges?: boolean;
   priority?: 'high' | 'normal';
+  onMediaFailed?: (slotId: string) => void;
   className?: string;
 }
 
@@ -40,18 +46,54 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
   annotation,
   edgeToEdgeMobile = false,
   autoPlayMuted = false,
+  allowSoundOnEntry = false,
   blendEdges = false,
   priority = 'normal',
+  onMediaFailed,
   className = '',
 }) => {
+  const [candidateIndex, setCandidateIndex] = useState(0);
+  const [posterIndex, setPosterIndex] = useState(0);
   const [mediaLoadError, setMediaLoadError] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  // null = auto (tries unmuted immediately when allowSoundOnEntry is true)
+  // true / false = explicit manual choice by visitor
+  const [userChoiceMuted, setUserChoiceMuted] = useState<boolean | null>(null);
+  const [soundState, setSoundState] = useState<{
+    isMuted: boolean;
+    needsInteraction: boolean;
+  }>(() => ({
+    isMuted: !allowSoundOnEntry,
+    needsInteraction: false,
+  }));
+  const [showcaseAudioActive, setShowcaseAudioActive] = useState(false);
   const isLight = theme === 'light';
   const isHeroPriority =
     priority === 'high' || slotId === 'hero-primary-video';
 
   useEffect(() => {
+    setCandidateIndex(0);
+    setPosterIndex(0);
     setMediaLoadError(false);
-  }, [assignment?.secureUrl, assignment?.resourceType]);
+  }, [assignment?.secureUrl, assignment?.resourceType, posterAssignment?.secureUrl]);
+
+  useEffect(() => {
+    if (!allowSoundOnEntry || typeof window === 'undefined') return;
+    const handleShowcaseAudio = (event: Event) => {
+      const detail = (event as CustomEvent<boolean>).detail;
+      setShowcaseAudioActive(Boolean(detail));
+    };
+    window.addEventListener(
+      'weekly-ai-tools-showcase-audio-active',
+      handleShowcaseAudio
+    );
+    return () => {
+      window.removeEventListener(
+        'weekly-ai-tools-showcase-audio-active',
+        handleShowcaseAudio
+      );
+    };
+  }, [allowSoundOnEntry]);
 
   const aspectClasses: Record<
     NonNullable<MediaContainerProps['aspectRatio']>,
@@ -65,156 +107,261 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
     '9:16': 'min-h-[320px] sm:aspect-[9/16]',
   };
 
-  // Check if an active, visible Cloudinary assignment is available for this slot
+  const isVideoAssignment = assignment?.resourceType === 'video';
+  const mediaCandidates = useMemo(
+    () =>
+      buildMediaCandidateUrls(assignment, {
+        primaryWidth: isHeroPriority ? 960 : isVideoAssignment ? 960 : 1200,
+        fallbackWidths: isVideoAssignment ? [960, 720, 640] : [800],
+        quality: isVideoAssignment ? 'auto:eco' : 'auto',
+        resourceType: isVideoAssignment ? 'video' : 'image',
+      }),
+    [assignment, isHeroPriority, isVideoAssignment]
+  );
+
+  const posterCandidates = useMemo(
+    () =>
+      buildPosterCandidateUrls(
+        assignment,
+        posterAssignment,
+        isHeroPriority ? 960 : 720
+      ),
+    [assignment, posterAssignment, isHeroPriority]
+  );
+
   const hasLiveMedia =
     Boolean(
       assignment &&
-        assignment.visible &&
+        assignment.visible !== false &&
         assignment.assignedAssetId &&
         assignment.secureUrl
     ) && !mediaLoadError;
 
-  if (hasLiveMedia && assignment) {
-    const isVideo = assignment.resourceType === 'video';
-    const isMobileViewport =
-      typeof window !== 'undefined' && window.innerWidth < 768;
-    const optimizedUrl = getOptimizedCloudinaryUrl(assignment.secureUrl, {
-      width: isVideo ? (isMobileViewport ? 640 : 960) : 1200,
-      quality: isVideo ? 'auto:eco' : 'auto',
-      resourceType: isVideo ? 'video' : 'image',
-    });
-    const responsiveImage = !isVideo
-      ? getCloudinaryResponsiveImageAttrs(assignment.secureUrl, {
-          widths: [480, 768, 1200],
-          sizes: '(max-width: 640px) 100vw, (max-width: 1024px) 92vw, 960px',
-        })
-      : null;
+  const activeMediaUrl = mediaCandidates[candidateIndex];
+  const activePosterUrl = posterCandidates[posterIndex];
+  const isHeroFallbackVisual =
+    slotId === 'hero-primary-video' &&
+    assignment?.visible !== false &&
+    (!hasLiveMedia || !activeMediaUrl);
+
+  const handleCandidateError = () => {
+    if (candidateIndex + 1 < mediaCandidates.length) {
+      setCandidateIndex((idx) => idx + 1);
+      return;
+    }
+    setMediaLoadError(true);
+    if (slotId && onMediaFailed) {
+      onMediaFailed(slotId);
+    }
+  };
+
+  if ((hasLiveMedia && assignment && activeMediaUrl) || isHeroFallbackVisual) {
+    const isVideo = Boolean(hasLiveMedia && assignment && isVideoAssignment);
+    const responsiveImage =
+      hasLiveMedia && assignment && !isVideo && candidateIndex === 0
+        ? getCloudinaryResponsiveImageAttrs(assignment.secureUrl, {
+            widths: [480, 768, 1200],
+            sizes: '(max-width: 640px) 100vw, (max-width: 1024px) 92vw, 960px',
+          })
+        : null;
     const hasCustomPoster = Boolean(
       posterAssignment &&
-        posterAssignment.visible &&
+        posterAssignment.visible !== false &&
         posterAssignment.secureUrl
     );
     const responsivePoster =
-      hasCustomPoster && posterAssignment
+      hasCustomPoster && posterAssignment && posterIndex === 0
         ? getCloudinaryResponsiveImageAttrs(posterAssignment.secureUrl, {
             widths: [480, 768, 1080],
             sizes: '(max-width: 640px) 100vw, (max-width: 1024px) 92vw, 960px',
           })
         : null;
-    const generatedPoster480 =
-      !responsivePoster && isVideo
-        ? getCloudinaryVideoPosterUrl(assignment.secureUrl, { width: 480 })
-        : '';
-    const generatedPoster768 =
-      !responsivePoster && isVideo
-        ? getCloudinaryVideoPosterUrl(assignment.secureUrl, { width: 768 })
-        : '';
-    const generatedPoster960 =
-      !responsivePoster && isVideo
-        ? getCloudinaryVideoPosterUrl(assignment.secureUrl, { width: 960 })
-        : '';
-    const generatedPosterSrcSet =
-      generatedPoster480 && generatedPoster768 && generatedPoster960
-        ? `${generatedPoster480} 480w, ${generatedPoster768} 768w, ${generatedPoster960} 960w`
-        : undefined;
-    const optimizedPosterUrl = responsivePoster?.src
-      ? responsivePoster.src
-      : isVideo
-      ? (isMobileViewport ? generatedPoster480 : generatedPoster960) || undefined
-      : undefined;
 
-    if (optimizedUrl) {
-      const presentation = resolveSlotPresentation(assignment, {
-        focalPosition: 'center',
-        objectFit: 'cover',
-        altText: label,
-      });
-      const frameShapeClass = blendEdges
-        ? 'rounded-none border-0'
-        : edgeToEdgeMobile
-        ? 'rounded-none sm:rounded-2xl border-y border-x-0 sm:border'
-        : 'rounded-xl border';
-      const surfaceClass = blendEdges
-        ? 'bg-[#101323]'
-        : isLight
-        ? 'bg-[#E9ECF2] border-[#101323]/15'
-        : 'bg-[#0C0E1B] border-[#F5F6F8]/15';
+    const presentation = resolveSlotPresentation(assignment, {
+      focalPosition: 'center',
+      objectFit: isVideo || isHeroFallbackVisual ? 'cover' : 'contain',
+      altText: label,
+    });
+    const frameShapeClass = blendEdges
+      ? 'rounded-none border-0'
+      : edgeToEdgeMobile
+      ? 'rounded-none sm:rounded-2xl border-y border-x-0 sm:border'
+      : 'rounded-xl border';
+    const surfaceClass = blendEdges
+      ? 'bg-[#101323]'
+      : isLight
+      ? 'bg-[#E9ECF2] border-[#101323]/15'
+      : 'bg-[#0C0E1B] border-[#F5F6F8]/15';
 
-      return (
+    return (
+      <div
+        data-slot-id={slotId}
+        data-media-state={
+          isHeroFallbackVisual ? 'hero-fallback-visual' : 'live-cloudinary'
+        }
+        data-blend-edges={blendEdges ? 'true' : 'false'}
+        className={`relative w-full overflow-hidden ${frameShapeClass} ${surfaceClass} ${
+          isVideo || isHeroFallbackVisual ? aspectClasses[aspectRatio] : ''
+        } ${className}`}
+      >
         <div
-          data-slot-id={slotId}
-          data-media-state="live-cloudinary"
-          data-blend-edges={blendEdges ? 'true' : 'false'}
-          className={`relative w-full overflow-hidden ${frameShapeClass} ${surfaceClass} ${aspectClasses[aspectRatio]} ${className}`}
+          className={`relative h-full w-full ${
+            blendEdges ? 'hero-video-blend-mask' : ''
+          }`}
         >
-          <div
-            className={`relative h-full w-full ${
-              blendEdges ? 'hero-video-blend-mask' : ''
-            }`}
-          >
-            {isVideo ? (
-              <ViewportVideo
-                src={optimizedUrl}
-                posterUrl={optimizedPosterUrl}
-                posterSrcSet={responsivePoster?.srcSet || generatedPosterSrcSet}
-                posterSizes={
-                  responsivePoster?.sizes ||
-                  (generatedPosterSrcSet
-                    ? '(max-width: 640px) 100vw, (max-width: 1024px) 92vw, 960px'
-                    : undefined)
+          {isHeroFallbackVisual ? (
+            <img
+              src={activePosterUrl || heroFallbackDesktop}
+              srcSet={
+                activePosterUrl
+                  ? undefined
+                  : `${heroFallbackMobile} 560w, ${heroFallbackDesktop} 1080w`
+              }
+              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 92vw, 960px"
+              alt={presentation.altText}
+              width={1080}
+              height={603}
+              referrerPolicy="no-referrer"
+              loading={isHeroPriority ? 'eager' : 'lazy'}
+              decoding="async"
+              onError={() => {
+                if (posterIndex + 1 < posterCandidates.length) {
+                  setPosterIndex((idx) => idx + 1);
                 }
-                alt={presentation.altText}
-                controls={!blendEdges}
-                autoPlay={autoPlayMuted}
-                muted={autoPlayMuted}
-                loop={autoPlayMuted}
-                priority={isHeroPriority ? 'high' : 'normal'}
-                className="relative h-full w-full"
-                mediaClassName={`block h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
-                onError={() => setMediaLoadError(true)}
-              />
-            ) : (
-              <img
-                src={responsiveImage?.src || optimizedUrl}
-                srcSet={responsiveImage?.srcSet}
-                sizes={responsiveImage?.sizes}
-                alt={presentation.altText}
-                width={1200}
-                height={675}
-                referrerPolicy="no-referrer"
-                loading={isHeroPriority ? 'eager' : 'lazy'}
-                fetchPriority={isHeroPriority ? 'high' : 'auto'}
-                decoding={isHeroPriority ? 'sync' : 'async'}
-                onError={() => setMediaLoadError(true)}
-                className={`block h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
-              />
-            )}
-          </div>
-
-          {/* Feathered Gaussian blur + ambient #101323 dissolve bands so video edges melt seamlessly into the hero background */}
-          {blendEdges && (
-            <>
-              <div
-                aria-hidden="true"
-                className="hero-edge-blur-top pointer-events-none absolute inset-x-0 top-0 z-10 h-16 sm:h-24 backdrop-blur-[10px] bg-gradient-to-b from-[#101323] via-[#101323]/65 to-transparent"
-              />
-              <div
-                aria-hidden="true"
-                className="hero-edge-blur-bottom pointer-events-none absolute inset-x-0 bottom-0 z-10 h-20 sm:h-28 backdrop-blur-[10px] bg-gradient-to-t from-[#101323] via-[#101323]/72 to-transparent"
-              />
-              <div
-                aria-hidden="true"
-                className="hero-edge-blur-left pointer-events-none hidden sm:block absolute inset-y-0 left-0 z-10 w-20 lg:w-28 backdrop-blur-[8px] bg-gradient-to-r from-[#101323] via-[#101323]/55 to-transparent"
-              />
-              <div
-                aria-hidden="true"
-                className="hero-edge-blur-right pointer-events-none hidden sm:block absolute inset-y-0 right-0 z-10 w-20 lg:w-28 backdrop-blur-[8px] bg-gradient-to-l from-[#101323] via-[#101323]/55 to-transparent"
-              />
-            </>
+              }}
+              className={`block h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
+            />
+          ) : isVideo ? (
+            <ViewportVideo
+              key={activeMediaUrl}
+              videoRef={videoRef}
+              src={activeMediaUrl}
+              posterUrl={activePosterUrl}
+              posterSrcSet={responsivePoster?.srcSet}
+              posterSizes={responsivePoster?.sizes}
+              alt={presentation.altText}
+              controls={!blendEdges}
+              autoPlay={allowSoundOnEntry || autoPlayMuted}
+              muted={
+                showcaseAudioActive
+                  ? true
+                  : userChoiceMuted !== null
+                  ? userChoiceMuted
+                  : allowSoundOnEntry
+                  ? false
+                  : autoPlayMuted
+              }
+              preferUnmuted={
+                allowSoundOnEntry &&
+                !showcaseAudioActive &&
+                userChoiceMuted !== true
+              }
+              loop={allowSoundOnEntry || autoPlayMuted}
+              priority={isHeroPriority ? 'high' : 'normal'}
+              rootMargin={allowSoundOnEntry ? '0px' : '60px 40px 60px 40px'}
+              className="relative h-full w-full"
+              mediaClassName={`block h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
+              onSoundStateChange={setSoundState}
+              onError={handleCandidateError}
+            />
+          ) : (
+            <img
+              src={responsiveImage?.src || activeMediaUrl}
+              srcSet={responsiveImage?.srcSet}
+              sizes={responsiveImage?.sizes}
+              alt={presentation.altText}
+              width={1200}
+              height={675}
+              referrerPolicy="no-referrer"
+              loading={isHeroPriority ? 'eager' : 'lazy'}
+              fetchPriority={isHeroPriority ? 'high' : 'auto'}
+              decoding={isHeroPriority ? 'sync' : 'async'}
+              onError={handleCandidateError}
+              className={`block w-full h-auto max-h-[720px] ${presentation.fitClass} ${presentation.focalClass}`}
+            />
           )}
         </div>
-      );
-    }
+
+        {/* Feathered Gaussian blur + ambient #101323 dissolve bands so video edges melt seamlessly into the hero background */}
+        {blendEdges && (
+          <>
+            <div
+              aria-hidden="true"
+              className="hero-edge-blur-top pointer-events-none absolute inset-x-0 top-0 z-10 h-16 sm:h-24 backdrop-blur-[10px] bg-gradient-to-b from-[#101323] via-[#101323]/65 to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="hero-edge-blur-bottom pointer-events-none absolute inset-x-0 bottom-0 z-10 h-20 sm:h-28 backdrop-blur-[10px] bg-gradient-to-t from-[#101323] via-[#101323]/72 to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="hero-edge-blur-left pointer-events-none hidden sm:block absolute inset-y-0 left-0 z-10 w-20 lg:w-28 backdrop-blur-[8px] bg-gradient-to-r from-[#101323] via-[#101323]/55 to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="hero-edge-blur-right pointer-events-none hidden sm:block absolute inset-y-0 right-0 z-10 w-20 lg:w-28 backdrop-blur-[8px] bg-gradient-to-l from-[#101323] via-[#101323]/55 to-transparent"
+            />
+          </>
+        )}
+
+        {/* Crisp sound control button positioned above feathered blur bands so visitors can unmute or mute anytime */}
+        {isVideo && allowSoundOnEntry && (
+          <button
+            type="button"
+            data-testid="hero-sound-toggle"
+            data-sound-toggle="true"
+            data-preserve-overlay="true"
+            aria-label={
+              soundState.isMuted ? 'Enable video sound' : 'Mute video sound'
+            }
+            aria-pressed={!soundState.isMuted}
+            onClick={(e) => {
+              e.stopPropagation();
+              const el = videoRef.current;
+              const currentlyMuted = el ? el.muted : soundState.isMuted;
+              if (currentlyMuted) {
+                setUserChoiceMuted(false);
+                if (el) {
+                  el.muted = false;
+                  el.volume = 1;
+                  el.play().catch(() => {});
+                }
+                setSoundState({ isMuted: false, needsInteraction: false });
+              } else {
+                setUserChoiceMuted(true);
+                if (el) {
+                  el.muted = true;
+                }
+                setSoundState({ isMuted: true, needsInteraction: false });
+              }
+            }}
+            className={`absolute bottom-3 right-3 sm:bottom-5 sm:right-6 z-20 inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold shadow-[0_10px_28px_rgba(0,0,0,0.48)] backdrop-blur-md transition-colors cursor-pointer ${
+              soundState.isMuted
+                ? 'bg-[#101323]/92 border border-[#C8F542]/75 text-[#F5F6F8] hover:border-[#C8F542]'
+                : 'bg-[#101323]/80 border border-[#F5F6F8]/20 text-[#F5F6F8] hover:border-[#C8F542]/60'
+            }`}
+          >
+            {soundState.isMuted ? (
+              <>
+                <VolumeX
+                  className="w-4 h-4 text-[#C8F542] shrink-0"
+                  aria-hidden="true"
+                />
+                <span>Tap for Sound</span>
+              </>
+            ) : (
+              <>
+                <Volume2
+                  className="w-4 h-4 text-[#C8F542] shrink-0"
+                  aria-hidden="true"
+                />
+                <span>Sound On</span>
+              </>
+            )}
+          </button>
+        )}
+      </div>
+    );
   }
 
   const accentBorder: Record<

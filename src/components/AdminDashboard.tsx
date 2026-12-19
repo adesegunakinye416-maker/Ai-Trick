@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   User,
   onAuthStateChanged,
@@ -116,6 +116,22 @@ import {
   UnifiedSectionEditor,
 } from './UnifiedSectionEditor';
 import { ImageCropModal } from './ImageCropModal';
+import { StudentProofManager } from './StudentProofManager';
+import {
+  DEFAULT_PAGE_LAYOUT_PAYLOAD,
+  PageBlockMediaSlot,
+  PageLayoutPayload,
+  PageSectionConfig,
+  createEmptyMediaSlot,
+  loadInitialPageLayoutPayload,
+  resolvePageSections,
+  saveLocalPageLayoutPayload,
+  validatePageLayoutPayload,
+} from '../utils/pageBuilder';
+import {
+  PageBlockMediaTarget,
+  PageBuilderAdminPanel,
+} from './PageBuilderAdminPanel';
 
 export interface AdminDashboardProps {
   onNavigatePublic: () => void;
@@ -258,7 +274,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [targetSlotIdForAssetModal, setTargetSlotIdForAssetModal] =
     useState<string>(LANDING_PAGE_MEDIA_SLOTS[0].slotId);
 
-  // Image Crop Modal target (either a page slot or a library asset)
+  // Image Crop Modal target (either a page slot, a library asset, or a Page Builder block)
   const [cropTarget, setCropTarget] = useState<
     | {
         kind: 'slot';
@@ -273,8 +289,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         title: string;
         imageUrl: string;
       }
+    | {
+        kind: 'page-block';
+        sectionId: string;
+        blockId: string;
+        side: 'single' | 'left' | 'right';
+        title: string;
+        imageUrl: string;
+        defaultAspect?: '16:9' | '4:3' | '1:1' | '9:16';
+      }
     | null
   >(null);
+
+  const [blockPickerTarget, setBlockPickerTarget] =
+    useState<PageBlockMediaTarget | null>(null);
 
   const [replacingAsset, setReplacingAsset] =
     useState<MediaAssetRecord | null>(null);
@@ -335,6 +363,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   const [savingLandingCopy, setSavingLandingCopy] = useState(false);
 
+  // Drag-and-Drop Page Builder state (live layout + active editing draft)
+  const [pageLayoutPayload, setPageLayoutPayload] = useState<PageLayoutPayload>(
+    () => loadInitialPageLayoutPayload()
+  );
+  const [builderDraftSections, setBuilderDraftSections] = useState<
+    PageSectionConfig[]
+  >(() => loadInitialPageLayoutPayload().sections);
+  const [builderDeletedCustomIds, setBuilderDeletedCustomIds] = useState<
+    string[]
+  >([]);
+  const [builderHasUnsaved, setBuilderHasUnsaved] = useState(false);
+  const [savingPageLayout, setSavingPageLayout] = useState(false);
+  const builderHasUnsavedRef = useRef(builderHasUnsaved);
+  builderHasUnsavedRef.current = builderHasUnsaved;
+  const pageLayoutUpdatedAtRef = useRef(pageLayoutPayload.updatedAt);
+  pageLayoutUpdatedAtRef.current = pageLayoutPayload.updatedAt;
+
   const isAuthorizedCloudAdmin =
     Boolean(user) &&
     user?.emailVerified === true &&
@@ -342,23 +387,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const canAccessDashboard = isAuthorizedCloudAdmin || localSessionUnlocked;
 
-  // Persist local cache whenever assets or assignments update
+  // Persist local cache whenever assets or assignments update (supports functional updaters for rapid/batch uploads)
+  const updateLocalAssets = (
+    nextOrUpdater:
+      | MediaAssetRecord[]
+      | ((prev: MediaAssetRecord[]) => MediaAssetRecord[])
+  ) => {
+    setAssets((prev) => {
+      const nextAssets =
+        typeof nextOrUpdater === 'function'
+          ? nextOrUpdater(prev)
+          : nextOrUpdater;
+      try {
+        window.localStorage.setItem(
+          LOCAL_ASSETS_STORAGE_KEY,
+          JSON.stringify(nextAssets)
+        );
+      } catch {
+        // ignore storage quota warnings
+      }
+      return nextAssets;
+    });
+  };
+
   const persistLocalAssets = (nextAssets: MediaAssetRecord[]) => {
-    setAssets(nextAssets);
-    try {
-      window.localStorage.setItem(
-        LOCAL_ASSETS_STORAGE_KEY,
-        JSON.stringify(nextAssets)
-      );
-    } catch {
-      // ignore storage quota warnings
-    }
+    updateLocalAssets(nextAssets);
+  };
+
+  const updateLocalAssignments = (
+    nextOrUpdater:
+      | Record<string, SectionAssignmentRecord>
+      | ((
+          prev: Record<string, SectionAssignmentRecord>
+        ) => Record<string, SectionAssignmentRecord>)
+  ) => {
+    setAssignments(nextOrUpdater);
   };
 
   const persistLocalAssignments = (
     nextAssignments: Record<string, SectionAssignmentRecord>
   ) => {
-    setAssignments(nextAssignments);
+    updateLocalAssignments(nextAssignments);
   };
 
   // Sync assignments to localStorage and notify public landing page inside an effect (never during state updater render)
@@ -422,11 +491,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (!authReady || !canAccessDashboard) return;
 
     const assetsQuery = isAuthorizedCloudAdmin
-      ? query(collection(db, 'mediaAssets'), limit(200))
+      ? query(collection(db, 'mediaAssets'), limit(300))
       : query(
           collection(db, 'mediaAssets'),
           where('isPublic', '==', true),
-          limit(200)
+          limit(300)
         );
 
     const unsubAssets = onSnapshot(
@@ -452,17 +521,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       },
       (error) => {
         if (isAuthorizedCloudAdmin) {
-          handleFirestoreError(error, OperationType.LIST, 'mediaAssets');
+          console.warn('Firestore mediaAssets listener warning:', error);
         }
       }
     );
 
     const assignmentsQuery = isAuthorizedCloudAdmin
-      ? query(collection(db, 'sectionAssignments'), limit(100))
+      ? query(collection(db, 'sectionAssignments'), limit(250))
       : query(
           collection(db, 'sectionAssignments'),
           where('visible', '==', true),
-          limit(100)
+          limit(250)
         );
 
     const unsubAssignments = onSnapshot(
@@ -471,7 +540,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         const cloudMap: Record<string, SectionAssignmentRecord> = {};
         snapshot.forEach((docSnap) => {
           const data = docSnap.data() as SectionAssignmentRecord;
-          cloudMap[data.slotId] = data;
+          if (data && data.slotId) {
+            cloudMap[data.slotId] = data;
+          }
         });
         setAssignments((prevLocal) => ({
           ...prevLocal,
@@ -480,7 +551,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       },
       (error) => {
         if (isAuthorizedCloudAdmin) {
-          handleFirestoreError(error, OperationType.LIST, 'sectionAssignments');
+          console.warn('Firestore sectionAssignments listener warning:', error);
         }
       }
     );
@@ -649,9 +720,72 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
     );
 
+    // Load Page Builder sections layout from server API and Firestore
+    fetch('/api/page-layout')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data) return;
+        const { sanitized } = validatePageLayoutPayload(data);
+        if (sanitized.updatedAt < pageLayoutUpdatedAtRef.current) return;
+        pageLayoutUpdatedAtRef.current = sanitized.updatedAt;
+        setPageLayoutPayload(sanitized);
+        saveLocalPageLayoutPayload(sanitized);
+        if (!builderHasUnsavedRef.current) {
+          setBuilderDraftSections(sanitized.sections);
+        }
+      })
+      .catch(() => {});
+
+    const pageSectionsQuery = query(
+      collection(db, 'pageBuilderSections'),
+      where('isPublic', '==', true),
+      limit(60)
+    );
+    const unsubPageSections = onSnapshot(
+      pageSectionsQuery,
+      (snapshot) => {
+        if (snapshot.empty) return;
+        const cloudSections: PageSectionConfig[] = [];
+        let latestMs = 0;
+        snapshot.forEach((docSnap) => {
+          const raw = docSnap.data() as Record<string, unknown>;
+          const ts =
+            raw?.updatedAt &&
+            typeof (raw.updatedAt as { toMillis?: () => number }).toMillis ===
+              'function'
+              ? (raw.updatedAt as { toMillis: () => number }).toMillis()
+              : typeof raw?.updatedAt === 'number'
+                ? (raw.updatedAt as number)
+                : 0;
+          if (ts > latestMs) latestMs = ts;
+          cloudSections.push({
+            ...(raw as unknown as PageSectionConfig),
+            updatedAt: ts || Date.now(),
+          });
+        });
+        const resolved = resolvePageSections(cloudSections);
+        if (latestMs > 0 && latestMs < pageLayoutUpdatedAtRef.current) return;
+        const effectiveTs = latestMs || Date.now();
+        pageLayoutUpdatedAtRef.current = effectiveTs;
+        const nextPayload: PageLayoutPayload = {
+          sections: resolved,
+          updatedAt: effectiveTs,
+        };
+        setPageLayoutPayload(nextPayload);
+        saveLocalPageLayoutPayload(nextPayload);
+        if (!builderHasUnsavedRef.current) {
+          setBuilderDraftSections(resolved);
+        }
+      },
+      (err) => {
+        console.warn('Page builder sections listener warning:', err);
+      }
+    );
+
     return () => {
       unsubNotifications();
       unsubLandingCopy();
+      unsubPageSections();
     };
   }, [authReady, canAccessDashboard]);
 
@@ -790,6 +924,290 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       return { ok: false, message: msg };
     } finally {
       setSavingLandingCopy(false);
+    }
+  };
+
+  // =========================================================================
+  // DRAG-AND-DROP PAGE BUILDER HANDLERS
+  // =========================================================================
+  const applyMediaPatchToBuilderBlock = (
+    target: PageBlockMediaTarget,
+    mediaPatch: Partial<PageBlockMediaSlot>
+  ) => {
+    setBuilderDraftSections((prev) =>
+      prev.map((sec) => {
+        if (sec.sectionId !== target.sectionId) return sec;
+        return {
+          ...sec,
+          updatedAt: Date.now(),
+          blocks: sec.blocks.map((blk) => {
+            if (blk.id !== target.blockId) return blk;
+            const prevSlot =
+              target.side === 'left'
+                ? blk.leftMedia
+                : target.side === 'right'
+                ? blk.rightMedia
+                : blk.media;
+            const mergedSlot: PageBlockMediaSlot = {
+              ...(prevSlot || createEmptyMediaSlot()),
+              ...mediaPatch,
+            };
+            if (target.side === 'left') return { ...blk, leftMedia: mergedSlot };
+            if (target.side === 'right') return { ...blk, rightMedia: mergedSlot };
+            return { ...blk, media: mergedSlot };
+          }),
+        };
+      })
+    );
+    setBuilderHasUnsaved(true);
+  };
+
+  const handleUploadFileForPageBuilder = async (
+    file: File,
+    onProgress: (percent: number) => void
+  ): Promise<{ ok: boolean; asset?: MediaAssetRecord; error?: string }> => {
+    const isVideo =
+      file.type.startsWith('video/') ||
+      /\.(mp4|mov|webm|mkv|avi|m4v|3gp|ogv)$/i.test(file.name);
+    const resourceType: 'image' | 'video' = isVideo ? 'video' : 'image';
+
+    try {
+      const idToken = user ? await user.getIdToken().catch(() => '') : '';
+      const cloudinaryResponse = await uploadMediaToCloudinary({
+        file,
+        resourceType,
+        folder: 'weekly_ai_tools',
+        idToken,
+        cloudinaryStatus,
+        publicCloudNameOverride,
+        unsignedPresetOverride,
+        onProgress,
+      });
+
+      onProgress(95);
+      const safeSecureUrl = sanitizeHttpsUrl(cloudinaryResponse.secure_url);
+      if (!safeSecureUrl) {
+        return {
+          ok: false,
+          error: 'Upload succeeded but returned an invalid HTTPS URL.',
+        };
+      }
+
+      const nowMs = Date.now();
+      const newId = `asset_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
+      const derivedTitle = (
+        file.name.replace(/\.[^/.]+$/, '').trim() || 'Uploaded Visual'
+      ).slice(0, 160);
+      const newAsset: MediaAssetRecord = {
+        id: newId,
+        publicId: (cloudinaryResponse.public_id || newId).slice(0, 300),
+        secureUrl: safeSecureUrl,
+        resourceType:
+          cloudinaryResponse.resource_type === 'video' ? 'video' : 'image',
+        format:
+          (cloudinaryResponse.format || 'file').trim().slice(0, 24) || 'file',
+        category: 'General Website Media',
+        title: derivedTitle,
+        altText: derivedTitle,
+        width: Number.isFinite(cloudinaryResponse.width)
+          ? Math.min(20000, Math.max(0, Math.round(cloudinaryResponse.width || 0)))
+          : 0,
+        height: Number.isFinite(cloudinaryResponse.height)
+          ? Math.min(
+              20000,
+              Math.max(0, Math.round(cloudinaryResponse.height || 0))
+            )
+          : 0,
+        bytes: Number.isFinite(cloudinaryResponse.bytes)
+          ? Math.min(
+              500000000,
+              Math.max(0, Math.round(cloudinaryResponse.bytes || 0))
+            )
+          : 0,
+        uploadedByUid: user?.uid || 'local_admin',
+        isPublic: true,
+        createdAt: nowMs,
+        updatedAt: nowMs,
+      };
+
+      updateLocalAssets((prev) => [newAsset, ...prev]);
+
+      if (user && isAuthorizedCloudAdmin) {
+        try {
+          await setDoc(doc(db, 'mediaAssets', newId), {
+            id: newAsset.id,
+            publicId: newAsset.publicId,
+            secureUrl: newAsset.secureUrl,
+            resourceType: newAsset.resourceType,
+            format: newAsset.format,
+            category: newAsset.category,
+            title: newAsset.title,
+            altText: newAsset.altText,
+            width: newAsset.width,
+            height: newAsset.height,
+            bytes: newAsset.bytes,
+            uploadedByUid: user.uid,
+            isPublic: true,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
+          console.warn('Could not sync new block asset to Firestore:', err);
+        }
+      }
+
+      return { ok: true, asset: newAsset };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Upload failed.',
+      };
+    }
+  };
+
+  const handleSavePageLayout = async (): Promise<{
+    ok: boolean;
+    message: string;
+  }> => {
+    const validation = validatePageLayoutPayload({
+      sections: builderDraftSections,
+      updatedAt: Date.now(),
+    });
+    if (!validation.valid) {
+      return { ok: false, message: validation.errors.join(' ') };
+    }
+
+    const sanitizedPayload = validation.sanitized;
+    setSavingPageLayout(true);
+
+    try {
+      let syncedCloud = false;
+
+      if (user && isAuthorizedCloudAdmin) {
+        const existingSnap = await getDocs(
+          query(collection(db, 'pageBuilderSections'), limit(60))
+        );
+        const existingMap = new Map<
+          string,
+          { exists: boolean; hasTimestampCreatedAt: boolean; kind: string }
+        >();
+        existingSnap.forEach((docSnap) => {
+          const d = docSnap.data() as Record<string, unknown>;
+          const hasTs = Boolean(
+            d?.createdAt &&
+              typeof (d.createdAt as { toMillis?: unknown }).toMillis ===
+                'function'
+          );
+          existingMap.set(docSnap.id, {
+            exists: true,
+            hasTimestampCreatedAt: hasTs,
+            kind: typeof d?.kind === 'string' ? d.kind : '',
+          });
+        });
+
+        const batch = writeBatch(db);
+        const activeIds = new Set(
+          sanitizedPayload.sections.map((s) => s.sectionId)
+        );
+
+        // Delete removed custom section docs
+        const idsToDelete = new Set(builderDeletedCustomIds);
+        existingMap.forEach((info, id) => {
+          if (info.kind === 'custom' && !activeIds.has(id)) {
+            idsToDelete.add(id);
+          }
+        });
+        idsToDelete.forEach((id) => {
+          if (existingMap.has(id)) {
+            batch.delete(doc(db, 'pageBuilderSections', id));
+          }
+        });
+
+        sanitizedPayload.sections.forEach((sec) => {
+          const docRef = doc(db, 'pageBuilderSections', sec.sectionId);
+          const cleanBlocks = JSON.parse(JSON.stringify(sec.blocks));
+          const cleanPalette = JSON.parse(JSON.stringify(sec.palette));
+          const existingInfo = existingMap.get(sec.sectionId);
+
+          if (
+            existingInfo &&
+            existingInfo.hasTimestampCreatedAt &&
+            existingInfo.kind === sec.kind
+          ) {
+            batch.update(docRef, {
+              title: sec.title,
+              anchorLabel: sec.anchorLabel || sec.title.slice(0, 48),
+              order: sec.order,
+              visible: sec.visible,
+              padding: sec.padding,
+              palette: cleanPalette,
+              hiddenElements: sec.hiddenElements,
+              blocks: cleanBlocks,
+              updatedByUid: user.uid,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            batch.set(docRef, {
+              sectionId: sec.sectionId,
+              kind: sec.kind,
+              title: sec.title,
+              anchorLabel: sec.anchorLabel || sec.title.slice(0, 48),
+              order: sec.order,
+              visible: sec.visible,
+              isPublic: true,
+              padding: sec.padding,
+              palette: cleanPalette,
+              hiddenElements: sec.hiddenElements,
+              blocks: cleanBlocks,
+              updatedByUid: user.uid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        });
+
+        await batch.commit();
+        syncedCloud = true;
+      }
+
+      const headers = await getAdminAuthHeaders();
+      const res = await fetch('/api/page-layout', {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(sanitizedPayload),
+      });
+
+      let savedFinal = sanitizedPayload;
+      if (res.ok) {
+        const serverPayload = (await res.json()) as PageLayoutPayload;
+        savedFinal = validatePageLayoutPayload(serverPayload).sanitized;
+      } else if (!syncedCloud) {
+        const errPayload = await res.json().catch(() => ({}));
+        throw new Error(
+          errPayload.error ||
+            `Could not save page layout (${res.status}).`
+        );
+      }
+
+      setPageLayoutPayload(savedFinal);
+      setBuilderDraftSections(savedFinal.sections);
+      setBuilderDeletedCustomIds([]);
+      setBuilderHasUnsaved(false);
+      saveLocalPageLayoutPayload(savedFinal);
+
+      const summary = `Published live layout (${savedFinal.sections.filter((s) => s.visible !== false).length}/${savedFinal.sections.length} visible sections).`;
+      setUploadStatusMsg({ type: 'success', text: summary });
+      return { ok: true, message: summary };
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to publish page layout.';
+      setUploadStatusMsg({ type: 'error', text: msg });
+      return { ok: false, message: msg };
+    } finally {
+      setSavingPageLayout(false);
     }
   };
 
@@ -1066,10 +1484,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     group:
       | 'mockup-carousel'
       | 'inside-gallery'
+      | 'student-creation'
       | 'proof-feedback'
       | 'proof-creation'
       | 'proof-screenshot'
-  ) => {
+  ): SectionSlotDefinition => {
     const newSlot = buildDynamicSlotDefinition(group, allSlots);
     const nowMs = Date.now();
     const initialAssignment: SectionAssignmentRecord = {
@@ -1087,20 +1506,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       assetTitle: '',
       visible: true,
       displayOrder: newSlot.defaultOrder,
+      focalPosition: 'center',
+      objectFit: 'cover',
+      altText: newSlot.slotLabel,
       updatedByUid: user?.uid || 'local_admin',
       createdAt: nowMs,
       updatedAt: nowMs,
     };
 
-    persistLocalAssignments({
-      ...assignments,
+    updateLocalAssignments((prev) => ({
+      ...prev,
       [newSlot.slotId]: initialAssignment,
-    });
+    }));
 
     setUploadStatusMsg({
       type: 'success',
       text: `Added "${newSlot.slotLabel}". Upload or choose media directly on the new card below.`,
     });
+
+    return newSlot;
   };
 
   // Toggle visibility or change displayOrder on a slot
@@ -1295,10 +1719,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       return;
     }
 
-    // Create new asset record
-    const newId = `asset_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
+    const nextId = `asset_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
     const newRecord: MediaAssetRecord = {
-      id: newId,
+      id: nextId,
       publicId: cleanPublicId,
       secureUrl: cleanSecureUrl,
       resourceType: cloudinaryResult.resource_type,
@@ -1315,11 +1738,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       updatedAt: nowMs,
     };
 
-    const nextAssets = [newRecord, ...assets];
-    persistLocalAssets(nextAssets);
+    updateLocalAssets((prev) => [newRecord, ...prev]);
 
     if (user && isAuthorizedCloudAdmin) {
-      const assetRef = doc(db, 'mediaAssets', newId);
+      const assetRef = doc(db, 'mediaAssets', nextId);
       try {
         await setDoc(assetRef, {
           ...newRecord,
@@ -1331,7 +1753,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         handleFirestoreError(
           error,
           OperationType.CREATE,
-          `mediaAssets/${newId}`
+          `mediaAssets/${nextId}`
         );
       }
     }
@@ -1682,7 +2104,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const sanitizeObjectFit = (raw?: string | null): MediaObjectFit =>
-    raw === 'contain' ? 'contain' : 'cover';
+    raw === 'cover' ? 'cover' : 'contain';
 
   const sanitizeDisplayOrder = (raw: unknown, fallback: number): number => {
     const num =
@@ -1736,7 +2158,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
     if (existingSnap.exists()) {
       const existingData = existingSnap.data() as Record<string, unknown>;
-      if (mode === 'presentation') {
+      const hasValidTimestampCreatedAt = Boolean(
+        existingData.createdAt &&
+          typeof (existingData.createdAt as { toMillis?: unknown }).toMillis ===
+            'function'
+      );
+      const sectionMatches = existingData.sectionId === record.sectionId;
+
+      if (!hasValidTimestampCreatedAt || !sectionMatches) {
+        await deleteDoc(docRef);
+      } else if (mode === 'presentation') {
         const updatePayload: Record<string, unknown> = {
           visible: safeVisible,
           displayOrder: safeDisplayOrder,
@@ -1775,6 +2206,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           updatePayload.recommendedCategory = safeRecommendedCategory;
         }
         await updateDoc(docRef, updatePayload);
+        return;
       } else {
         await updateDoc(docRef, {
           sectionName: safeSectionName,
@@ -1795,8 +2227,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           updatedByUid: adminUid,
           updatedAt: serverTimestamp(),
         });
+        return;
       }
-      return;
     }
 
     await setDoc(docRef, {
@@ -1934,39 +2366,53 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         updatedAt: nowMs,
       };
 
-      if (user && isAuthorizedCloudAdmin) {
-        const assetRef = doc(db, 'mediaAssets', newId);
-        await setDoc(assetRef, {
-          id: newAsset.id,
-          publicId: newAsset.publicId,
-          secureUrl: newAsset.secureUrl,
-          resourceType: newAsset.resourceType,
-          format: newAsset.format,
-          category: newAsset.category,
-          title: newAsset.title,
-          altText: newAsset.altText,
-          width: newAsset.width,
-          height: newAsset.height,
-          bytes: newAsset.bytes,
-          uploadedByUid: user.uid,
-          isPublic: true,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
-        await upsertSectionAssignmentInFirestore(slotRecord, user.uid, 'full');
-      }
-
-      persistLocalAssets([newAsset, ...assets]);
-      persistLocalAssignments({
-        ...assignments,
+      updateLocalAssets((prev) => [newAsset, ...prev]);
+      updateLocalAssignments((prev) => ({
+        ...prev,
         [slotDef.slotId]: slotRecord,
-      });
+      }));
+
+      let cloudWarning: string | null = null;
+      if (user && isAuthorizedCloudAdmin) {
+        try {
+          const assetRef = doc(db, 'mediaAssets', newId);
+          await setDoc(assetRef, {
+            id: newAsset.id,
+            publicId: newAsset.publicId,
+            secureUrl: newAsset.secureUrl,
+            resourceType: newAsset.resourceType,
+            format: newAsset.format,
+            category: newAsset.category,
+            title: newAsset.title,
+            altText: newAsset.altText,
+            width: newAsset.width,
+            height: newAsset.height,
+            bytes: newAsset.bytes,
+            uploadedByUid: user.uid,
+            isPublic: true,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+
+          await upsertSectionAssignmentInFirestore(slotRecord, user.uid, 'full');
+        } catch (firestoreErr) {
+          cloudWarning =
+            firestoreErr instanceof Error
+              ? firestoreErr.message
+              : 'Saved to this browser, though cloud sync could not complete.';
+          console.error(
+            'Firestore cloud sync warning after Cloudinary upload:',
+            firestoreErr
+          );
+        }
+      }
 
       onProgress(100);
       setUploadStatusMsg({
-        type: 'success',
-        text: `Updated "${slotDef.slotLabel}" with "${derivedFileTitle}".`,
+        type: cloudWarning ? 'info' : 'success',
+        text: cloudWarning
+          ? `Uploaded "${derivedFileTitle}" to "${slotDef.slotLabel}". Local preview updated; cloud sync note: ${cloudWarning}`
+          : `Updated "${slotDef.slotLabel}" with "${derivedFileTitle}".`,
       });
       return { ok: true };
     } catch (err) {
@@ -1980,6 +2426,67 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const handleUnifiedBatchUploadToGroup = async (
+    group:
+      | 'student-creation'
+      | 'proof-feedback'
+      | 'proof-creation'
+      | 'proof-screenshot',
+    files: File[],
+    onProgress: (info: { current: number; total: number; percent: number }) => void
+  ): Promise<{
+    ok: boolean;
+    uploadedCount: number;
+    error?: string;
+    createdSlotIds: string[];
+  }> => {
+    let workingSlots = [...allSlots];
+    const createdSlotIds: string[] = [];
+    let uploadedCount = 0;
+
+    for (let i = 0; i < files.length; i += 1) {
+      const file = files[i];
+      const nextSlot = buildDynamicSlotDefinition(group, workingSlots);
+      workingSlots = [...workingSlots, nextSlot];
+
+      onProgress({
+        current: i + 1,
+        total: files.length,
+        percent: 5,
+      });
+
+      const res = await handleUnifiedUploadFileToSlot(
+        nextSlot,
+        file,
+        (pct) => {
+          onProgress({
+            current: i + 1,
+            total: files.length,
+            percent: pct,
+          });
+        }
+      );
+
+      if (!res.ok) {
+        return {
+          ok: false,
+          uploadedCount,
+          error: res.error || `Failed uploading "${file.name}".`,
+          createdSlotIds,
+        };
+      }
+
+      createdSlotIds.push(nextSlot.slotId);
+      uploadedCount += 1;
+    }
+
+    return {
+      ok: true,
+      uploadedCount,
+      createdSlotIds,
+    };
+  };
+
   const handleUnifiedUpdateSlotPresentation = async (
     slotDef: SectionSlotDefinition,
     updates: {
@@ -1987,14 +2494,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       objectFit?: MediaObjectFit;
       assetTitle?: string;
       altText?: string;
+      slotLabel?: string;
+      recommendedCategory?: MediaCategory;
     }
   ): Promise<{ ok: boolean; error?: string }> => {
     const existing = assignments[slotDef.slotId];
     const nowMs = Date.now();
+    const safeNextSlotLabel =
+      updates.slotLabel !== undefined && updates.slotLabel.trim().length > 0
+        ? updates.slotLabel.trim().slice(0, 160)
+        : undefined;
+    const safeNextCategory =
+      updates.recommendedCategory !== undefined
+        ? sanitizeMediaCategory(updates.recommendedCategory)
+        : undefined;
 
     const updatedRecord: SectionAssignmentRecord = existing
       ? {
           ...existing,
+          slotLabel: safeNextSlotLabel ?? existing.slotLabel,
+          recommendedCategory: safeNextCategory ?? existing.recommendedCategory,
           focalPosition:
             updates.focalPosition !== undefined
               ? sanitizeFocalPosition(updates.focalPosition)
@@ -2017,9 +2536,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           slotId: slotDef.slotId,
           sectionId: slotDef.sectionId,
           sectionName: slotDef.sectionName.slice(0, 120),
-          slotLabel: slotDef.slotLabel.slice(0, 160),
+          slotLabel: safeNextSlotLabel ?? slotDef.slotLabel.slice(0, 160),
           expectedType: slotDef.expectedType,
-          recommendedCategory: slotDef.recommendedCategory,
+          recommendedCategory: safeNextCategory ?? slotDef.recommendedCategory,
           assignedAssetId: '',
           publicId: '',
           secureUrl: '',
@@ -2042,12 +2561,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           updatedAt: nowMs,
         };
 
+    updateLocalAssignments((prev) => ({
+      ...prev,
+      [slotDef.slotId]: updatedRecord,
+    }));
+
     if (user && isAuthorizedCloudAdmin) {
       try {
         await upsertSectionAssignmentInFirestore(
           updatedRecord,
           user.uid,
-          updates.assetTitle !== undefined ? 'full' : 'presentation'
+          updates.assetTitle !== undefined ||
+            updates.altText !== undefined ||
+            safeNextSlotLabel !== undefined ||
+            safeNextCategory !== undefined
+            ? 'full'
+            : 'presentation'
         );
       } catch (error) {
         return {
@@ -2059,11 +2588,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         };
       }
     }
-
-    persistLocalAssignments({
-      ...assignments,
-      [slotDef.slotId]: updatedRecord,
-    });
 
     return { ok: true };
   };
@@ -2248,6 +2772,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       return { ok: true };
     }
 
+    if (cropTarget.kind === 'page-block') {
+      applyMediaPatchToBuilderBlock(
+        {
+          sectionId: cropTarget.sectionId,
+          blockId: cropTarget.blockId,
+          side: cropTarget.side,
+        },
+        {
+          secureUrl: safeUrl,
+          resourceType: 'image',
+        }
+      );
+      setCropTarget(null);
+      setUploadStatusMsg({
+        type: 'success',
+        text: `Applied crop to "${cropTarget.title}". Click Save & Publish Layout to make it live.`,
+      });
+      return { ok: true };
+    }
+
     // Crop target is a Media Library asset
     const targetAsset = cropTarget.asset;
     const updatedAssets = assets.map((item) =>
@@ -2336,6 +2880,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         setCropTarget(null);
       }
       return res;
+    }
+
+    if (cropTarget.kind === 'page-block') {
+      const res = await handleUploadFileForPageBuilder(croppedFile, () => {});
+      if (res.ok && res.asset) {
+        applyMediaPatchToBuilderBlock(
+          {
+            sectionId: cropTarget.sectionId,
+            blockId: cropTarget.blockId,
+            side: cropTarget.side,
+          },
+          {
+            assetId: res.asset.id,
+            publicId: res.asset.publicId,
+            secureUrl: res.asset.secureUrl,
+            posterUrl: '',
+            resourceType: res.asset.resourceType,
+          }
+        );
+        setCropTarget(null);
+        return { ok: true };
+      }
+      return { ok: false, error: res.error || 'Cropped upload failed.' };
     }
 
     try {
@@ -2553,7 +3120,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     );
 
   const proofCreationSlots = allSlots
-    .filter((s) => s.slotId.startsWith('proof-creation-'))
+    .filter(
+      (s) =>
+        s.slotId.startsWith('proof-creation-') ||
+        s.slotId === 'showcase-characters-feature-image'
+    )
     .sort(
       (a, b) =>
         (assignments[a.slotId]?.displayOrder ?? a.defaultOrder) -
@@ -2576,10 +3147,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         (assignments[b.slotId]?.displayOrder ?? b.defaultOrder)
     );
 
+  const studentCreationSlots = allSlots
+    .filter((s) => s.slotId.startsWith('student-creation-'))
+    .sort(
+      (a, b) =>
+        (assignments[a.slotId]?.displayOrder ?? a.defaultOrder) -
+        (assignments[b.slotId]?.displayOrder ?? b.defaultOrder)
+    );
+
   const getNavIcon = (id: AdminNavSectionId) => {
     switch (id) {
       case 'overview':
         return <BarChart3 className="w-4 h-4 shrink-0" aria-hidden="true" />;
+      case 'page-builder':
+        return <LayoutGrid className="w-4 h-4 shrink-0" aria-hidden="true" />;
       case 'hero-section':
         return <Play className="w-4 h-4 shrink-0" aria-hidden="true" />;
       case 'problem-section':
@@ -2587,6 +3168,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       case 'solution-section':
         return <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />;
       case 'testimonials-and-proof':
+        return <ImageIcon className="w-4 h-4 shrink-0" aria-hidden="true" />;
+      case 'student-proof-manager':
         return <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />;
       case 'pricing-faq-footer':
         return <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />;
@@ -2605,6 +3188,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     switch (id) {
       case 'overview':
         return `${overviewMetrics.assignedSlotsCount}/${overviewMetrics.totalSlotsCount}`;
+      case 'page-builder': {
+        const visibleCount = builderDraftSections.filter(
+          (s) => s.visible !== false
+        ).length;
+        return `${visibleCount}/${builderDraftSections.length}`;
+      }
       case 'hero-section': {
         const assigned = heroSlots.filter(
           (s) =>
@@ -2623,8 +3212,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         return `${assigned}/${combined.length}`;
       }
       case 'solution-section': {
+        const archiveSlots = allSlots.filter(
+          (s) => s.sectionId === 'introducing-weekly-ai-tools'
+        );
         const combined = [
-          ...mockupSlots,
+          ...archiveSlots,
           ...resourceSlots,
           ...insideGallerySlots,
         ];
@@ -2636,11 +3228,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         return `${assigned}/${combined.length}`;
       }
       case 'testimonials-and-proof': {
+        const combined = [...proofCreationSlots, ...proofScreenshotSlots];
+        const assigned = combined.filter(
+          (s) =>
+            assignments[s.slotId]?.assignedAssetId &&
+            assignments[s.slotId]?.secureUrl
+        ).length;
+        return `${assigned}/${combined.length}`;
+      }
+      case 'student-proof-manager': {
         const combined = [
+          ...studentCreationSlots,
           ...proofFeedbackSlots,
-          ...proofCreationSlots,
-          ...proofScreenshotSlots,
           ...proofExperienceSlots,
+          ...proofScreenshotSlots,
         ];
         const assigned = combined.filter(
           (s) =>
@@ -2968,14 +3569,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         Click any section below to open its dedicated media controls and assign assets.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveNav('testimonials-and-proof')}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C8F542] hover:underline cursor-pointer"
-                    >
-                      <span>Open Experiences & Proof</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setActiveNav('page-builder')}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#C8F542] px-3 py-1.5 text-xs font-extrabold text-[#101323] hover:bg-[#d8fa70] cursor-pointer"
+                      >
+                        <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Open Drag &amp; Drop Page Builder</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveNav('student-proof-manager')}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C8F542] hover:underline cursor-pointer"
+                      >
+                        <span>Open Student Proof Manager</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="mt-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -3701,6 +4312,49 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             )}
 
             {/* =========================================================
+                FULL DRAG-AND-DROP PAGE BUILDER
+               ========================================================= */}
+            {activeNav === 'page-builder' && (
+              <PageBuilderAdminPanel
+                draftSections={builderDraftSections}
+                deletedCustomIds={builderDeletedCustomIds}
+                hasUnsavedChanges={builderHasUnsaved}
+                savingLayout={savingPageLayout}
+                onChangeDraft={(nextSections, nextDeletedIds) => {
+                  setBuilderDraftSections(nextSections);
+                  if (nextDeletedIds !== undefined) {
+                    setBuilderDeletedCustomIds(nextDeletedIds);
+                  }
+                  setBuilderHasUnsaved(true);
+                }}
+                onSaveLayout={handleSavePageLayout}
+                onResetDraft={() => {
+                  setBuilderDraftSections(pageLayoutPayload.sections);
+                  setBuilderDeletedCustomIds([]);
+                  setBuilderHasUnsaved(false);
+                }}
+                onUploadFileToLibrary={handleUploadFileForPageBuilder}
+                onOpenBlockAssetPicker={(target) => {
+                  setBlockPickerTarget(target);
+                  setSelectedAssetIdInModal('');
+                }}
+                onOpenBlockCropModal={(target) => {
+                  setCropTarget({
+                    kind: 'page-block',
+                    sectionId: target.sectionId,
+                    blockId: target.blockId,
+                    side: target.side,
+                    title: target.title,
+                    imageUrl: target.imageUrl,
+                    defaultAspect: target.defaultAspect,
+                  });
+                }}
+                onJumpToAdminTab={(tabId) => setActiveNav(tabId)}
+                onPreviewLivePage={onNavigatePublic}
+              />
+            )}
+
+            {/* =========================================================
                 UNIFIED SECTION EDITORS (TEXT + MEDIA SIDE-BY-SIDE)
                ========================================================= */}
             {(activeNav === 'hero-section' ||
@@ -3747,7 +4401,51 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onMoveSlotOrder={handleMoveSlotOrder}
                 onClearSlot={handleUnifiedClearSlot}
                 onAddDynamicSlot={(group) => handleAddDynamicSlot(group)}
+                onUploadBatchToGroup={handleUnifiedBatchUploadToGroup}
                 onJumpToOffers={() => setActiveNav('offer-management')}
+              />
+            )}
+
+            {/* =========================================================
+                DEDICATED STUDENT PROOF MANAGER (SECTIONS 6, 7 & 8)
+               ========================================================= */}
+            {activeNav === 'student-proof-manager' && (
+              <StudentProofManager
+                allSlots={allSlots}
+                assignments={assignments}
+                onUploadFileToSlot={handleUnifiedUploadFileToSlot}
+                onOpenAssetPicker={(slotDef) => {
+                  setAssignModalSlot(slotDef);
+                  setSelectedAssetIdInModal(
+                    assignments[slotDef.slotId]?.assignedAssetId || ''
+                  );
+                }}
+                onOpenCropModal={({ slotDef, title, imageUrl }) => {
+                  const defaultAspect: '16:9' | '4:3' | '1:1' | '9:16' =
+                    slotDef.aspectRatio === '9:16'
+                      ? '9:16'
+                      : slotDef.aspectRatio === '1:1'
+                      ? '1:1'
+                      : slotDef.aspectRatio === '4:3'
+                      ? '4:3'
+                      : '16:9';
+                  setCropTarget({
+                    kind: 'slot',
+                    slotDef,
+                    title,
+                    imageUrl,
+                    defaultAspect,
+                  });
+                }}
+                onOpenPreview={(media) => setPreviewAsset(media)}
+                onToggleSlotVisible={(slotDef, visible) =>
+                  updateSlotVisibilityOrOrder(slotDef, { visible })
+                }
+                onUpdateSlotPresentation={handleUnifiedUpdateSlotPresentation}
+                onMoveSlotOrder={handleMoveSlotOrder}
+                onClearSlot={handleUnifiedClearSlot}
+                onAddDynamicSlot={(group) => handleAddDynamicSlot(group)}
+                onUploadBatchToGroup={handleUnifiedBatchUploadToGroup}
               />
             )}
 
@@ -4012,7 +4710,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* =========================================================
           MODAL 1: CHOOSE UPLOADED ASSET FOR A SECTION SLOT & SAVE
          ========================================================= */}
-      {assignModalSlot && (
+      {/* =========================================================
+          MODAL 1: ASSIGN MEDIA ASSET TO SLOT OR PAGE BUILDER BLOCK
+         ========================================================= */}
+      {(assignModalSlot || blockPickerTarget) && (
         <div
           role="dialog"
           aria-modal="true"
@@ -4023,20 +4724,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="flex items-start justify-between gap-4 border-b border-[#F5F6F8]/10 pb-4">
               <div>
                 <p className="text-xs font-mono-num text-[#C8F542]">
-                  {assignModalSlot.sectionName} · Recommended:{' '}
-                  {assignModalSlot.recommendedCategory}
+                  {assignModalSlot
+                    ? `${assignModalSlot.sectionName} · Recommended: ${assignModalSlot.recommendedCategory}`
+                    : `Page Builder Element · ${
+                        blockPickerTarget?.side === 'left'
+                          ? 'Left Paired Visual'
+                          : blockPickerTarget?.side === 'right'
+                          ? 'Right Paired Visual'
+                          : 'Single Media Element'
+                      }`}
                 </p>
                 <h3
                   id="assign-modal-title"
                   className="mt-1 text-xl font-bold text-[#F5F6F8]"
                 >
-                  Choose Asset for {assignModalSlot.slotLabel}
+                  {assignModalSlot
+                    ? `Choose Asset for ${assignModalSlot.slotLabel}`
+                    : 'Choose Media Asset from Library'}
                 </h3>
               </div>
               <button
                 type="button"
                 aria-label="Close slot assignment modal"
-                onClick={() => setAssignModalSlot(null)}
+                onClick={() => {
+                  setAssignModalSlot(null);
+                  setBlockPickerTarget(null);
+                }}
                 className="rounded-lg p-1.5 text-[#9BA3B8] hover:text-[#F5F6F8] cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -4050,27 +4763,55 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     Your Media Library is currently empty.
                   </p>
                   <p className="mt-1 text-xs text-[#9BA3B8]">
-                    Open the Media Library to upload or register an image or video for this slot.
+                    Open the Media Library to upload or register an image or video first.
                   </p>
                   <Button
                     variant="primary"
                     size="sm"
                     className="mt-4"
                     onClick={() => {
-                      setTargetSlotForUpload(assignModalSlot.slotId);
-                      setUploadCategory(assignModalSlot.recommendedCategory);
+                      if (assignModalSlot) {
+                        setTargetSlotForUpload(assignModalSlot.slotId);
+                        setUploadCategory(assignModalSlot.recommendedCategory);
+                      }
                       setAssignModalSlot(null);
+                      setBlockPickerTarget(null);
                       setActiveNav('media-library');
                     }}
                   >
-                    Upload Media for This Slot
+                    Upload Media to Library
                   </Button>
                 </div>
               ) : (
                 assets.map((asset) => {
-                  const isRecommended =
-                    asset.category === assignModalSlot.recommendedCategory;
+                  const isRecommended = assignModalSlot
+                    ? asset.category === assignModalSlot.recommendedCategory
+                    : false;
                   const isSelected = selectedAssetIdInModal === asset.id;
+
+                  const handleConfirmAsset = (chosenAsset: MediaAssetRecord) => {
+                    if (assignModalSlot) {
+                      assignAssetToSlot(assignModalSlot, chosenAsset);
+                      return;
+                    }
+                    if (blockPickerTarget) {
+                      const posterUrl =
+                        chosenAsset.resourceType === 'video'
+                          ? getCloudinaryVideoPosterUrl(chosenAsset.secureUrl, {
+                              width: 720,
+                            })
+                          : '';
+                      applyMediaPatchToBuilderBlock(blockPickerTarget, {
+                        assetId: chosenAsset.id,
+                        publicId: chosenAsset.publicId,
+                        secureUrl: chosenAsset.secureUrl,
+                        posterUrl,
+                        resourceType: chosenAsset.resourceType,
+                        title: chosenAsset.title,
+                      });
+                      setBlockPickerTarget(null);
+                    }
+                  };
 
                   return (
                     <div
@@ -4143,10 +4884,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         size="sm"
                         onClick={(e) => {
                           e.stopPropagation();
-                          assignAssetToSlot(assignModalSlot, asset);
+                          handleConfirmAsset(asset);
                         }}
                       >
-                        Save Assignment
+                        {assignModalSlot ? 'Save Assignment' : 'Use Media'}
                       </Button>
                     </div>
                   );
@@ -4159,20 +4900,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setTargetSlotForUpload(assignModalSlot.slotId);
-                    setUploadCategory(assignModalSlot.recommendedCategory);
+                    if (assignModalSlot) {
+                      setTargetSlotForUpload(assignModalSlot.slotId);
+                      setUploadCategory(assignModalSlot.recommendedCategory);
+                    }
                     setAssignModalSlot(null);
+                    setBlockPickerTarget(null);
                     setActiveNav('media-library');
                   }}
                   className="text-xs font-semibold text-[#C8F542] hover:underline cursor-pointer"
                 >
-                  Or upload a new file for this slot
+                  Or upload a new file in Media Library
                 </button>
                 <div className="flex items-center gap-2">
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => setAssignModalSlot(null)}
+                    onClick={() => {
+                      setAssignModalSlot(null);
+                      setBlockPickerTarget(null);
+                    }}
                   >
                     Cancel
                   </Button>
@@ -4184,12 +4931,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         const chosen = assets.find(
                           (a) => a.id === selectedAssetIdInModal
                         );
-                        if (chosen) {
+                        if (!chosen) return;
+                        if (assignModalSlot) {
                           assignAssetToSlot(assignModalSlot, chosen);
+                          return;
+                        }
+                        if (blockPickerTarget) {
+                          const posterUrl =
+                            chosen.resourceType === 'video'
+                              ? getCloudinaryVideoPosterUrl(chosen.secureUrl, {
+                                  width: 720,
+                                })
+                              : '';
+                          applyMediaPatchToBuilderBlock(blockPickerTarget, {
+                            assetId: chosen.id,
+                            publicId: chosen.publicId,
+                            secureUrl: chosen.secureUrl,
+                            posterUrl,
+                            resourceType: chosen.resourceType,
+                            title: chosen.title,
+                          });
+                          setBlockPickerTarget(null);
                         }
                       }}
                     >
-                      Save Selected Assignment
+                      {assignModalSlot
+                        ? 'Save Selected Assignment'
+                        : 'Use Selected Media'}
                     </Button>
                   )}
                 </div>
@@ -4296,7 +5064,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           title={cropTarget.title}
           imageUrl={cropTarget.imageUrl}
           defaultAspect={
-            cropTarget.kind === 'slot' ? cropTarget.defaultAspect : undefined
+            cropTarget.kind === 'slot' || cropTarget.kind === 'page-block'
+              ? cropTarget.defaultAspect
+              : undefined
           }
           onClose={() => setCropTarget(null)}
           onApplyCloudinaryCrop={handleApplyCloudinaryCropForTarget}

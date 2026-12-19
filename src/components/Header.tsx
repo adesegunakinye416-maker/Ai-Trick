@@ -42,11 +42,11 @@ export const Header: React.FC<HeaderProps> = React.memo(({
       data-section-id="header-navigation"
       className="sticky top-0 z-40 h-16 bg-[#101323]/95 backdrop-blur-md border-b border-[#F5F6F8]/10"
     >
-      <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-6 px-5 sm:px-8 lg:px-10">
+      <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-3 sm:gap-6 px-4 sm:px-8 lg:px-10">
         {/* Wordmark */}
         <a
           href="#hero"
-          className="text-lg font-extrabold tracking-tight text-[#F5F6F8] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542] rounded"
+          className="text-base sm:text-lg font-extrabold tracking-tight text-[#F5F6F8] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542] rounded"
         >
           {copy.brandName}
         </a>
@@ -54,7 +54,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
         {/* Desktop Navigation */}
         <nav
           aria-label="Primary Navigation"
-          className="hidden md:flex items-center gap-7 text-sm font-medium text-[#9BA3B8]"
+          className="hidden md:flex items-center gap-6 lg:gap-7 text-sm font-medium text-[#9BA3B8]"
         >
           {copy.navLinks.map((link) => (
             <a
@@ -68,17 +68,17 @@ export const Header: React.FC<HeaderProps> = React.memo(({
         </nav>
 
         {/* Primary Conversion CTA + Mobile Menu Toggle */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <a
             id="header-whatsapp-cta"
             href={whatsAppUrl}
             target="_blank"
             rel="noopener noreferrer"
             onClick={handleCtaClick}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 text-xs sm:text-sm font-extrabold tracking-wide text-[#101323] bg-[#C8F542] rounded-xl hover:bg-[#d4f862] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542]"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 sm:px-4 py-2 text-xs sm:text-sm font-extrabold tracking-wide text-[#101323] bg-[#C8F542] rounded-xl hover:bg-[#d4f862] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542]"
           >
             <span>{ctaLabel}</span>
-            <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+            <ArrowUpRight className="w-4 h-4 shrink-0" aria-hidden="true" />
           </a>
 
           <button

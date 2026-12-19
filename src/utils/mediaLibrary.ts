@@ -22,6 +22,12 @@ export const ADMIN_NAV_SECTIONS = [
     description: 'Platform metrics, storage overview, recent uploads, and quick section jump links',
   },
   {
+    id: 'page-builder',
+    label: 'Page Builder',
+    shortLabel: 'Builder',
+    description: 'Drag-and-drop sections, color palettes, countdown/element toggles, single & paired mobile images anywhere',
+  },
+  {
     id: 'hero-section',
     label: 'Header & Hero',
     shortLabel: 'Hero',
@@ -41,9 +47,15 @@ export const ADMIN_NAV_SECTIONS = [
   },
   {
     id: 'testimonials-and-proof',
-    label: 'Experiences & Proof',
-    shortLabel: 'Proof',
-    description: 'Edit images, crop frames, and write-ups together for What AI Can Create, Member Experiences, and Telegram Previews',
+    label: 'Showcase & Proofs',
+    shortLabel: 'Showcase',
+    description: 'Edit What AI Can Create showcase visuals, the image after "04 · Characters & Animation", and Telegram previews',
+  },
+  {
+    id: 'student-proof-manager',
+    label: 'Student Proof Manager',
+    shortLabel: 'Proof Mgr',
+    description: 'Upload, edit, categorise, reorder, publish, and unpublish Student Creations, Testimonials, and Telegram Proof',
   },
   {
     id: 'pricing-faq-footer',
@@ -238,6 +250,50 @@ export const LANDING_PAGE_MEDIA_SLOTS: SectionSlotDefinition[] = [
     aspectRatio: '16:9',
     subGroup: 'Problem Roadblock Background Cards',
   },
+  {
+    slotId: 'owner-brand-image',
+    sectionId: 'the-problem',
+    sectionName: 'Owner & Brand Introduction (Under Frustration Section)',
+    slotLabel: 'Owner & Brand Image 1 (Primary)',
+    expectedType: 'any',
+    recommendedCategory: 'General Website Media',
+    defaultOrder: 7,
+    aspectRatio: '4:3',
+    subGroup: 'Owner & Brand Story',
+  },
+  {
+    slotId: 'owner-brand-image-2',
+    sectionId: 'the-problem',
+    sectionName: 'Owner & Brand Introduction (Under Frustration Section)',
+    slotLabel: 'Owner & Brand Image 2 (Secondary)',
+    expectedType: 'any',
+    recommendedCategory: 'General Website Media',
+    defaultOrder: 8,
+    aspectRatio: '4:3',
+    subGroup: 'Owner & Brand Story',
+  },
+  {
+    slotId: 'owner-highlight-image-1',
+    sectionId: 'the-problem',
+    sectionName: 'Owner & Brand Introduction (Under Frustration Section)',
+    slotLabel: 'Below "Over 3,000 students..." Achievements — Image 1',
+    expectedType: 'any',
+    recommendedCategory: 'General Website Media',
+    defaultOrder: 9,
+    aspectRatio: '4:3',
+    subGroup: 'Owner Achievements Highlights',
+  },
+  {
+    slotId: 'owner-highlight-image-2',
+    sectionId: 'the-problem',
+    sectionName: 'Owner & Brand Introduction (Under Frustration Section)',
+    slotLabel: 'Below "Over 3,000 students..." Achievements — Image 2',
+    expectedType: 'any',
+    recommendedCategory: 'General Website Media',
+    defaultOrder: 10,
+    aspectRatio: '4:3',
+    subGroup: 'Owner Achievements Highlights',
+  },
 
   // 1. AI Discovery Showcase (4 cards)
   {
@@ -320,12 +376,36 @@ export const LANDING_PAGE_MEDIA_SLOTS: SectionSlotDefinition[] = [
     subGroup: 'Smartphone Mockup Carousel',
   },
 
-  // 4. AI Resource Showcase (4 categories)
+  // 3B. Introducing Weekly AI Tools — Full-Width 2-Card Row Below "Searchable Telegram Archive"
+  {
+    slotId: 'introducing-archive-image-1',
+    sectionId: 'introducing-weekly-ai-tools',
+    sectionName: 'Introducing Weekly AI Tools',
+    slotLabel: 'Under Searchable Telegram Archive — Full-Width Card 1 (Left)',
+    expectedType: 'any',
+    recommendedCategory: 'Telegram Screenshots',
+    defaultOrder: 1,
+    aspectRatio: '16:9',
+    subGroup: 'Searchable Telegram Archive Visuals',
+  },
+  {
+    slotId: 'introducing-archive-image-2',
+    sectionId: 'introducing-weekly-ai-tools',
+    sectionName: 'Introducing Weekly AI Tools',
+    slotLabel: 'Under Searchable Telegram Archive — Full-Width Card 2 (Right)',
+    expectedType: 'any',
+    recommendedCategory: 'Telegram Screenshots',
+    defaultOrder: 2,
+    aspectRatio: '16:9',
+    subGroup: 'Searchable Telegram Archive Visuals',
+  },
+
+  // 4. AI Resource Showcase (4 playable video/media categories)
   {
     slotId: 'resource-ai-video-tools',
     sectionId: 'resource-showcase',
     sectionName: 'AI Resource Showcase',
-    slotLabel: 'Resource Category 1 — AI Video Tools',
+    slotLabel: 'Resource Category 1 — AI Video Creation (Video Upload)',
     expectedType: 'any',
     recommendedCategory: 'AI Video Examples',
     defaultOrder: 1,
@@ -336,7 +416,7 @@ export const LANDING_PAGE_MEDIA_SLOTS: SectionSlotDefinition[] = [
     slotId: 'resource-ai-image-generation',
     sectionId: 'resource-showcase',
     sectionName: 'AI Resource Showcase',
-    slotLabel: 'Resource Category 2 — AI Image Generation',
+    slotLabel: 'Resource Category 2 — AI Image Creation (Video Upload)',
     expectedType: 'any',
     recommendedCategory: 'AI Image Examples',
     defaultOrder: 2,
@@ -347,7 +427,7 @@ export const LANDING_PAGE_MEDIA_SLOTS: SectionSlotDefinition[] = [
     slotId: 'resource-animation-portraits',
     sectionId: 'resource-showcase',
     sectionName: 'AI Resource Showcase',
-    slotLabel: 'Resource Category 3 — Animation and Talking Portraits',
+    slotLabel: 'Resource Category 3 — Animation & Talking Characters (Video Upload)',
     expectedType: 'any',
     recommendedCategory: 'Animation Examples',
     defaultOrder: 3,
@@ -358,7 +438,7 @@ export const LANDING_PAGE_MEDIA_SLOTS: SectionSlotDefinition[] = [
     slotId: 'resource-ai-advertisement',
     sectionId: 'resource-showcase',
     sectionName: 'AI Resource Showcase',
-    slotLabel: 'Resource Category 4 — AI Advertisement Creation',
+    slotLabel: 'Resource Category 4 — AI Advertisements & Creative Content (Video Upload)',
     expectedType: 'any',
     recommendedCategory: 'AI Advertisement Examples',
     defaultOrder: 4,
@@ -480,6 +560,17 @@ export const LANDING_PAGE_MEDIA_SLOTS: SectionSlotDefinition[] = [
     subGroup: 'Student Creations & Results',
   },
   {
+    slotId: 'showcase-characters-feature-image',
+    sectionId: 'ai-visual-showcase',
+    sectionName: 'What AI Can Create Showcase',
+    slotLabel: 'Image Immediately After "04 · Characters & Animation"',
+    expectedType: 'any',
+    recommendedCategory: 'Animation Examples',
+    defaultOrder: 7,
+    aspectRatio: '16:9',
+    subGroup: 'After 04 · Characters & Animation',
+  },
+  {
     slotId: 'proof-feedback-1',
     sectionId: 'testimonials-and-proof',
     sectionName: 'Testimonials & Proof',
@@ -556,6 +647,51 @@ export const LANDING_PAGE_MEDIA_SLOTS: SectionSlotDefinition[] = [
     aspectRatio: '9:16',
     subGroup: 'Telegram Resource Screenshots',
   },
+  // 7. Student Creations & Project Showcase (Student Proof Manager Section A)
+  {
+    slotId: 'student-creation-1',
+    sectionId: 'student-creations',
+    sectionName: 'Student Creations Showcase',
+    slotLabel: 'Student Creation 01 — AI Video Project',
+    expectedType: 'any',
+    recommendedCategory: 'Student Creations',
+    defaultOrder: 1,
+    aspectRatio: '16:9',
+    subGroup: 'Student Creations Showcase',
+  },
+  {
+    slotId: 'student-creation-2',
+    sectionId: 'student-creations',
+    sectionName: 'Student Creations Showcase',
+    slotLabel: 'Student Creation 02 — Images & Animations',
+    expectedType: 'any',
+    recommendedCategory: 'Student Creations',
+    defaultOrder: 2,
+    aspectRatio: '4:3',
+    subGroup: 'Student Creations Showcase',
+  },
+  {
+    slotId: 'student-creation-3',
+    sectionId: 'student-creations',
+    sectionName: 'Student Creations Showcase',
+    slotLabel: 'Student Creation 03 — AI Ads & Creative Projects',
+    expectedType: 'any',
+    recommendedCategory: 'Student Creations',
+    defaultOrder: 3,
+    aspectRatio: '16:9',
+    subGroup: 'Student Creations Showcase',
+  },
+  {
+    slotId: 'student-creation-4',
+    sectionId: 'student-creations',
+    sectionName: 'Student Creations Showcase',
+    slotLabel: 'Student Creation 04 — Student Project Highlight',
+    expectedType: 'any',
+    recommendedCategory: 'Student Creations',
+    defaultOrder: 4,
+    aspectRatio: '4:3',
+    subGroup: 'Student Creations Showcase',
+  },
 ];
 
 /**
@@ -574,8 +710,13 @@ export function getDedicatedNavTabForSection(
     case 'resource-showcase':
     case 'inside-telegram-membership':
       return 'solution-section';
+    case 'ai-visual-showcase':
     case 'testimonials-and-proof':
       return 'testimonials-and-proof';
+    case 'student-creations':
+    case 'student-testimonials':
+    case 'telegram-community-proof':
+      return 'student-proof-manager';
     default:
       return 'overview';
   }
@@ -606,6 +747,9 @@ export function mergeCanonicalAndDynamicSlots(
       } else if (record.slotId.startsWith('proof-feedback-')) {
         aspectRatio = '4:3';
         subGroup = 'Member Feedback';
+      } else if (record.slotId.startsWith('student-creation-')) {
+        aspectRatio = '4:3';
+        subGroup = 'Student Creations Showcase';
       } else if (record.slotId.startsWith('proof-creation-')) {
         aspectRatio = '4:3';
         subGroup = 'Student Creations & Results';
@@ -646,23 +790,31 @@ export function buildDynamicSlotDefinition(
     | 'inside-gallery'
     | 'proof-feedback'
     | 'proof-creation'
-    | 'proof-screenshot',
+    | 'proof-screenshot'
+    | 'student-creation',
   existingSlots: SectionSlotDefinition[]
 ): SectionSlotDefinition {
-  const timestampSuffix = Date.now().toString(36).slice(-5);
+  const uniqueSuffix = `${Date.now().toString(36).slice(-5)}${Math.random()
+    .toString(36)
+    .slice(2, 5)}`;
 
   if (targetGroup === 'mockup-carousel') {
-    const count =
-      existingSlots.filter((s) => s.sectionId === 'membership-introduction')
-        .length + 1;
+    const groupSlots = existingSlots.filter(
+      (s) => s.sectionId === 'membership-introduction'
+    );
+    const count = groupSlots.length + 1;
+    const maxOrder = groupSlots.reduce(
+      (max, s) => Math.max(max, s.defaultOrder || 0),
+      3
+    );
     return {
-      slotId: `mockup-screen-extra-${count}-${timestampSuffix}`,
+      slotId: `mockup-screen-extra-${count}-${uniqueSuffix}`,
       sectionId: 'membership-introduction',
       sectionName: 'Membership Introduction',
       slotLabel: `Smartphone Mockup — Carousel Screen ${count}`,
       expectedType: 'any',
       recommendedCategory: 'Telegram Screenshots',
-      defaultOrder: count,
+      defaultOrder: Math.max(count, maxOrder + 1),
       aspectRatio: '9:16',
       subGroup: 'Smartphone Mockup Carousel',
       isDynamic: true,
@@ -670,18 +822,22 @@ export function buildDynamicSlotDefinition(
   }
 
   if (targetGroup === 'inside-gallery') {
-    const count =
-      existingSlots.filter(
-        (s) => s.sectionId === 'inside-telegram-membership'
-      ).length + 1;
+    const groupSlots = existingSlots.filter(
+      (s) => s.sectionId === 'inside-telegram-membership'
+    );
+    const count = groupSlots.length + 1;
+    const maxOrder = groupSlots.reduce(
+      (max, s) => Math.max(max, s.defaultOrder || 0),
+      4
+    );
     return {
-      slotId: `gallery-extra-${count}-${timestampSuffix}`,
+      slotId: `gallery-extra-${count}-${uniqueSuffix}`,
       sectionId: 'inside-telegram-membership',
       sectionName: 'Inside the Membership Gallery',
       slotLabel: `Gallery Slot ${count} — Channel Media Item`,
       expectedType: 'any',
       recommendedCategory: 'Telegram Screenshots',
-      defaultOrder: count,
+      defaultOrder: Math.max(count, maxOrder + 1),
       aspectRatio: '16:9',
       subGroup: 'Channel Visual Gallery',
       isDynamic: true,
@@ -689,17 +845,24 @@ export function buildDynamicSlotDefinition(
   }
 
   if (targetGroup === 'proof-feedback') {
-    const count =
-      existingSlots.filter((s) => s.slotId.startsWith('proof-feedback-'))
-        .length + 1;
+    const groupSlots = existingSlots.filter(
+      (s) =>
+        s.slotId.startsWith('proof-feedback-') ||
+        s.slotId.startsWith('proof-experience-')
+    );
+    const count = groupSlots.length + 1;
+    const maxOrder = groupSlots.reduce(
+      (max, s) => Math.max(max, s.defaultOrder || 0),
+      10
+    );
     return {
-      slotId: `proof-feedback-extra-${count}-${timestampSuffix}`,
+      slotId: `proof-feedback-extra-${count}-${uniqueSuffix}`,
       sectionId: 'testimonials-and-proof',
       sectionName: 'Testimonials & Proof',
-      slotLabel: `Member Feedback Slot ${count}`,
+      slotLabel: `Member Experience Slot ${count}`,
       expectedType: 'any',
       recommendedCategory: 'Student Feedback',
-      defaultOrder: count,
+      defaultOrder: Math.max(10, maxOrder) + 1,
       aspectRatio: '4:3',
       subGroup: 'Member Feedback',
       isDynamic: true,
@@ -707,35 +870,67 @@ export function buildDynamicSlotDefinition(
   }
 
   if (targetGroup === 'proof-creation') {
-    const count =
-      existingSlots.filter((s) => s.slotId.startsWith('proof-creation-'))
-        .length + 1;
+    const groupSlots = existingSlots.filter((s) =>
+      s.slotId.startsWith('proof-creation-')
+    );
+    const count = groupSlots.length + 1;
+    const maxOrder = groupSlots.reduce(
+      (max, s) => Math.max(max, s.defaultOrder || 0),
+      6
+    );
     return {
-      slotId: `proof-creation-extra-${count}-${timestampSuffix}`,
+      slotId: `proof-creation-extra-${count}-${uniqueSuffix}`,
       sectionId: 'testimonials-and-proof',
       sectionName: 'Testimonials & Proof',
       slotLabel: `Student Creation Slot ${count}`,
       expectedType: 'any',
       recommendedCategory: 'Student Creations',
-      defaultOrder: count + 2,
+      defaultOrder: Math.max(6, maxOrder) + 1,
       aspectRatio: '4:3',
       subGroup: 'Student Creations & Results',
       isDynamic: true,
     };
   }
 
-  const count =
-    existingSlots.filter((s) =>
-      s.slotId.startsWith('proof-telegram-screenshot-')
-    ).length + 1;
+  if (targetGroup === 'student-creation') {
+    const groupSlots = existingSlots.filter((s) =>
+      s.slotId.startsWith('student-creation-')
+    );
+    const count = groupSlots.length + 1;
+    const maxOrder = groupSlots.reduce(
+      (max, s) => Math.max(max, s.defaultOrder || 0),
+      4
+    );
+    return {
+      slotId: `student-creation-extra-${count}-${uniqueSuffix}`,
+      sectionId: 'student-creations',
+      sectionName: 'Student Creations Showcase',
+      slotLabel: `Student Project ${count}`,
+      expectedType: 'any',
+      recommendedCategory: 'Student Creations',
+      defaultOrder: Math.max(4, maxOrder) + 1,
+      aspectRatio: '4:3',
+      subGroup: 'Student Creations Showcase',
+      isDynamic: true,
+    };
+  }
+
+  const groupSlots = existingSlots.filter((s) =>
+    s.slotId.startsWith('proof-telegram-screenshot-')
+  );
+  const count = groupSlots.length + 1;
+  const maxOrder = groupSlots.reduce(
+    (max, s) => Math.max(max, s.defaultOrder || 0),
+    13
+  );
   return {
-    slotId: `proof-telegram-screenshot-extra-${count}-${timestampSuffix}`,
+    slotId: `proof-telegram-screenshot-extra-${count}-${uniqueSuffix}`,
     sectionId: 'testimonials-and-proof',
     sectionName: 'Testimonials & Proof',
     slotLabel: `Telegram Resource Visual Slot ${count}`,
     expectedType: 'any',
     recommendedCategory: 'Telegram Screenshots',
-    defaultOrder: count + 5,
+    defaultOrder: Math.max(13, maxOrder) + 1,
     aspectRatio: '16:9',
     subGroup: 'Telegram Resource Screenshots',
     isDynamic: true,
@@ -756,6 +951,7 @@ export function planBatchSlotAssignments(
     | 'proof-feedback'
     | 'proof-creation'
     | 'proof-screenshot'
+    | 'student-creation'
 ): Array<{ slotDef: SectionSlotDefinition; asset: MediaAssetRecord }> {
   if (selectedAssets.length === 0) return [];
 

@@ -42,10 +42,12 @@ test('ADMIN_NAV_SECTIONS mirrors the landing page sections from top to bottom wi
   const labels = ADMIN_NAV_SECTIONS.map((s) => s.label);
   assert.deepEqual(labels, [
     'Overview',
+    'Page Builder',
     'Header & Hero',
     'Problem Section',
     'Solution Section',
-    'Experiences & Proof',
+    'Showcase & Proofs',
+    'Student Proof Manager',
     'Pricing, FAQ & Footer',
     'Offer Management',
     'Access Notifications',
@@ -58,6 +60,18 @@ test('ADMIN_NAV_SECTIONS mirrors the landing page sections from top to bottom wi
   assert.equal(
     getDedicatedNavTabForSection('testimonials-and-proof'),
     'testimonials-and-proof'
+  );
+  assert.equal(
+    getDedicatedNavTabForSection('student-creations'),
+    'student-proof-manager'
+  );
+  assert.equal(
+    getDedicatedNavTabForSection('student-testimonials'),
+    'student-proof-manager'
+  );
+  assert.equal(
+    getDedicatedNavTabForSection('telegram-community-proof'),
+    'student-proof-manager'
   );
 });
 
@@ -358,4 +372,36 @@ test('LANDING_PAGE_MEDIA_SLOTS covers Hero, Problem Roadblocks, Discovery, Mocku
   assert.ok(slotIds.includes('proof-feedback-1'));
   assert.ok(slotIds.includes('proof-creation-1'));
   assert.ok(slotIds.includes('proof-telegram-screenshot-1'));
+  assert.ok(slotIds.includes('student-creation-1'));
+  assert.ok(slotIds.includes('student-creation-4'));
 });
+
+test('buildDynamicSlotDefinition creates sequential collision-free proof-feedback and student-creation slots', () => {
+  const firstExtra = buildDynamicSlotDefinition(
+    'proof-feedback',
+    LANDING_PAGE_MEDIA_SLOTS
+  );
+  assert.match(firstExtra.slotId, /^proof-feedback-extra-5-[a-z0-9]+$/i);
+  assert.match(firstExtra.slotId, /^[a-zA-Z0-9_-]{1,80}$/);
+  assert.equal(firstExtra.sectionId, 'testimonials-and-proof');
+  assert.equal(firstExtra.recommendedCategory, 'Student Feedback');
+  assert.equal(firstExtra.defaultOrder, 11);
+
+  const secondExtra = buildDynamicSlotDefinition('proof-feedback', [
+    ...LANDING_PAGE_MEDIA_SLOTS,
+    firstExtra,
+  ]);
+  assert.match(secondExtra.slotId, /^proof-feedback-extra-6-[a-z0-9]+$/i);
+  assert.notEqual(secondExtra.slotId, firstExtra.slotId);
+  assert.equal(secondExtra.defaultOrder, 12);
+
+  const studentExtra = buildDynamicSlotDefinition(
+    'student-creation',
+    LANDING_PAGE_MEDIA_SLOTS
+  );
+  assert.match(studentExtra.slotId, /^student-creation-extra-5-[a-z0-9]+$/i);
+  assert.equal(studentExtra.sectionId, 'student-creations');
+  assert.equal(studentExtra.recommendedCategory, 'Student Creations');
+  assert.equal(studentExtra.defaultOrder, 5);
+});
+

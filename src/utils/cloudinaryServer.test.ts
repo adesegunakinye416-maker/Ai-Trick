@@ -25,6 +25,7 @@ import {
   isFileReadPermissionError,
   snapshotBrowserFile,
 } from './cloudinaryUploadClient';
+import { validateMediaUploadFile } from './websiteMediaManager';
 
 test('sanitizeUploadFolder strips traversal and unsafe characters', () => {
   assert.equal(sanitizeUploadFolder('weekly_ai_tools'), 'weekly_ai_tools');
@@ -304,5 +305,91 @@ test('snapshotBrowserFile preserves exact bytes and metadata while detaching fro
   assert.equal(isFileReadPermissionError(notReadableErr), true);
   assert.equal(isFileReadPermissionError(new Error('Network timeout')), false);
 });
+
+test('validateServerProxyUpload and validateMediaUploadFile accept HEIC, BMP, JFIF, and extensionless mobile gallery files while blocking SVG/HTML', () => {
+  const heicServer = validateServerProxyUpload({
+    byteLength: 420_000,
+    filename: 'IMG_4021.HEIC',
+    mimeType: 'image/heic',
+    requestedResourceType: 'image',
+  });
+  assert.equal(heicServer.valid, true);
+  assert.equal(heicServer.resourceType, 'image');
+
+  const bmpServer = validateServerProxyUpload({
+    byteLength: 420_000,
+    filename: 'capture.bmp',
+    mimeType: 'image/bmp',
+  });
+  assert.equal(bmpServer.valid, true);
+  assert.equal(bmpServer.resourceType, 'image');
+
+  const jfifServer = validateServerProxyUpload({
+    byteLength: 420_000,
+    filename: 'whatsapp_proof.jfif',
+    mimeType: 'application/octet-stream',
+  });
+  assert.equal(jfifServer.valid, true);
+  assert.equal(jfifServer.resourceType, 'image');
+
+  const extensionlessImage = validateServerProxyUpload({
+    byteLength: 310_000,
+    filename: '1000012345',
+    mimeType: 'image/jpeg',
+  });
+  assert.equal(extensionlessImage.valid, true);
+  assert.equal(extensionlessImage.resourceType, 'image');
+  assert.equal(extensionlessImage.safeFilename, '1000012345.jpg');
+
+  const extensionlessVideo = validateServerProxyUpload({
+    byteLength: 1_310_000,
+    filename: '1000012346',
+    mimeType: 'video/mp4',
+  });
+  assert.equal(extensionlessVideo.valid, true);
+  assert.equal(extensionlessVideo.resourceType, 'video');
+  assert.equal(extensionlessVideo.safeFilename, '1000012346.mp4');
+
+  const svgServer = validateServerProxyUpload({
+    byteLength: 1024,
+    filename: 'icon.svg',
+    mimeType: 'image/svg+xml',
+  });
+  assert.equal(svgServer.valid, false);
+
+  const clientHeic = validateMediaUploadFile(
+    new File([new Uint8Array(1024)], 'IMG_4021.HEIC', { type: 'image/heic' }),
+    'any'
+  );
+  assert.equal(clientHeic.valid, true);
+  assert.equal(clientHeic.resourceType, 'image');
+
+  const clientExtensionlessImg = validateMediaUploadFile(
+    new File([new Uint8Array(1024)], '1000012345', { type: 'image/jpeg' }),
+    'any'
+  );
+  assert.equal(clientExtensionlessImg.valid, true);
+  assert.equal(clientExtensionlessImg.resourceType, 'image');
+
+  const clientExtensionlessVid = validateMediaUploadFile(
+    new File([new Uint8Array(1024)], '1000012346', { type: 'video/mp4' }),
+    'any'
+  );
+  assert.equal(clientExtensionlessVid.valid, true);
+  assert.equal(clientExtensionlessVid.resourceType, 'video');
+
+  const clientSvg = validateMediaUploadFile(
+    new File([new Uint8Array(256)], 'bad.svg', { type: 'image/svg+xml' }),
+    'any'
+  );
+  assert.equal(clientSvg.valid, false);
+
+  const clientHtml = validateMediaUploadFile(
+    new File([new Uint8Array(256)], 'bad.html', { type: 'text/html' }),
+    'any'
+  );
+  assert.equal(clientHtml.valid, false);
+});
+
 
 

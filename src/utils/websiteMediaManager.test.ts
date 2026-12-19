@@ -27,6 +27,12 @@ test('WEBSITE_MEDIA_SECTIONS covers Hero, Problem, Solution, and Proof without i
   assert.ok(slotIds.includes('problem-roadblock-4'));
   assert.ok(slotIds.includes('problem-roadblock-5'));
   assert.ok(slotIds.includes('problem-roadblock-6'));
+  assert.ok(slotIds.includes('owner-brand-image'));
+  assert.ok(slotIds.includes('owner-brand-image-2'));
+  assert.ok(slotIds.includes('owner-highlight-image-1'));
+  assert.ok(slotIds.includes('owner-highlight-image-2'));
+  assert.ok(slotIds.includes('introducing-archive-image-1'));
+  assert.ok(slotIds.includes('introducing-archive-image-2'));
   assert.ok(slotIds.includes('resource-ai-video-tools'));
   assert.ok(slotIds.includes('resource-ai-image-generation'));
   assert.ok(slotIds.includes('resource-animation-portraits'));
@@ -38,6 +44,7 @@ test('WEBSITE_MEDIA_SECTIONS covers Hero, Problem, Solution, and Proof without i
   assert.ok(slotIds.includes('proof-creation-4'));
   assert.ok(slotIds.includes('proof-creation-5'));
   assert.ok(slotIds.includes('proof-creation-6'));
+  assert.ok(slotIds.includes('showcase-characters-feature-image'));
   assert.ok(slotIds.indexOf('proof-creation-1') < slotIds.indexOf('proof-feedback-1'));
   assert.ok(slotIds.includes('proof-telegram-screenshot-1'));
   assert.equal(
@@ -94,6 +101,12 @@ test('filterWebsiteMediaSlots locates AI Video Creation and filters by section a
     status: 'default',
   });
   assert.equal(solutionDefault.length, 3);
+
+  const solutionEmpty = filterWebsiteMediaSlots(slots, assignments, {
+    sectionKey: 'solution',
+    status: 'empty',
+  });
+  assert.equal(solutionEmpty.length, 2);
 });
 
 test('validateMediaUploadFile validates MIME types, extensions, expected slot types, and size limits', () => {

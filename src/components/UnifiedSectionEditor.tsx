@@ -40,6 +40,7 @@ import {
   OBJECT_FIT_OPTIONS,
   validateMediaUploadFile,
 } from '../utils/websiteMediaManager';
+import { snapshotBrowserFile } from '../utils/cloudinaryUploadClient';
 import { PROBLEM_POINTS, PROOF_AREAS, SOLUTION_CARDS } from '../data/landingContent';
 
 import aiVideoWorldDesktop from '../assets/images/ai_video_world_1080.webp';
@@ -108,7 +109,17 @@ export interface UnifiedSectionEditorProps {
   onClearSlot: (slotDef: SectionSlotDefinition) => void;
   onAddDynamicSlot: (
     group: 'proof-feedback' | 'proof-creation' | 'proof-screenshot'
-  ) => void;
+  ) => SectionSlotDefinition | void;
+  onUploadBatchToGroup?: (
+    group: 'proof-feedback' | 'proof-creation' | 'proof-screenshot',
+    files: File[],
+    onProgress: (info: { current: number; total: number; percent: number }) => void
+  ) => Promise<{
+    ok: boolean;
+    uploadedCount: number;
+    error?: string;
+    createdSlotIds: string[];
+  }>;
   onJumpToOffers?: () => void;
 }
 
@@ -215,24 +226,44 @@ const SlotMediaPanel: React.FC<SlotMediaPreviewCardProps> = ({
   );
   const focalPosition: MediaFocalPosition =
     assignment?.focalPosition || 'center';
-  const objectFit: MediaObjectFit = assignment?.objectFit || 'cover';
+  const objectFit: MediaObjectFit = assignment?.objectFit || 'contain';
 
   const handleFileChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+    const inputEl = e.currentTarget;
+    const rawFile = inputEl.files?.[0];
+    if (!rawFile) return;
 
-    const validation = validateMediaUploadFile(file, slotDef.expectedType);
+    setLocalError(null);
+    setUploading(true);
+    setProgress(4);
+
+    let safeFile: File;
+    try {
+      safeFile = await snapshotBrowserFile(rawFile);
+    } catch (err) {
+      inputEl.value = '';
+      setUploading(false);
+      setProgress(0);
+      setLocalError(
+        err instanceof Error
+          ? err.message
+          : 'Your browser lost access to the selected file. Please choose it again.'
+      );
+      return;
+    }
+
+    inputEl.value = '';
+
+    const validation = validateMediaUploadFile(safeFile, slotDef.expectedType);
     if (!validation.valid) {
+      setUploading(false);
+      setProgress(0);
       setLocalError(validation.error || 'Unsupported file.');
       return;
     }
 
-    setLocalError(null);
-    setUploading(true);
-    setProgress(8);
-
-    const res = await onUploadFile(slotDef, file, (pct) => setProgress(pct));
+    setProgress(10);
+    const res = await onUploadFile(slotDef, safeFile, (pct) => setProgress(pct));
     setUploading(false);
     setProgress(0);
     if (!res.ok) {
@@ -256,10 +287,10 @@ const SlotMediaPanel: React.FC<SlotMediaPreviewCardProps> = ({
         type="file"
         accept={
           slotDef.expectedType === 'image'
-            ? 'image/jpeg,image/png,image/webp,image/gif,image/avif'
+            ? 'image/*'
             : slotDef.expectedType === 'video'
-            ? 'video/mp4,video/webm,video/quicktime,video/x-m4v'
-            : 'image/jpeg,image/png,image/webp,image/gif,image/avif,video/mp4,video/webm,video/quicktime,video/x-m4v'
+            ? 'video/*'
+            : 'image/*,video/*'
         }
         className="hidden"
         onChange={handleFileChosen}
@@ -297,11 +328,7 @@ const SlotMediaPanel: React.FC<SlotMediaPreviewCardProps> = ({
             alt={cardTitleForCrop || slotDef.slotLabel}
             referrerPolicy="no-referrer"
             loading="lazy"
-            className={`w-full ${
-              aspectHint === 'auto'
-                ? 'max-h-[280px] object-contain'
-                : `h-full ${objectFit === 'contain' ? 'object-contain' : 'object-cover'}`
-            }`}
+            className="w-full h-full max-h-[280px] object-contain"
           />
         ) : (
           <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
@@ -742,6 +769,7 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
   onMoveSlotOrder,
   onClearSlot,
   onAddDynamicSlot,
+  onUploadBatchToGroup,
   onJumpToOffers,
 }) => {
   const [draftValues, setDraftValues] = useState<Record<string, string>>(() =>
@@ -758,10 +786,140 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
     'pricing' | 'steps' | 'faq' | 'cta-footer' | 'search'
   >('pricing');
   const [copySearch, setCopySearch] = useState('');
+  const [pendingScrollSlotId, setPendingScrollSlotId] = useState<string | null>(
+    null
+  );
+  const batchExperienceInputRef = useRef<HTMLInputElement | null>(null);
+  const [batchUploadState, setBatchUploadState] = useState<{
+    active: boolean;
+    current: number;
+    total: number;
+    percent: number;
+    error: string | null;
+    successText: string | null;
+  }>({
+    active: false,
+    current: 0,
+    total: 0,
+    percent: 0,
+    error: null,
+    successText: null,
+  });
 
   useEffect(() => {
     setDraftValues(buildDraftMap(savedOverrides));
   }, [savedOverrides]);
+
+  useEffect(() => {
+    if (!pendingScrollSlotId || typeof document === 'undefined') return;
+    const raf = window.requestAnimationFrame(() => {
+      const card = document.querySelector(
+        `[data-unified-card="${pendingScrollSlotId}"]`
+      );
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setPendingScrollSlotId(null);
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [pendingScrollSlotId, allSlots.length]);
+
+  const handleAddAndFocusSlot = (
+    group: 'proof-feedback' | 'proof-creation' | 'proof-screenshot'
+  ) => {
+    const created = onAddDynamicSlot(group);
+    if (created && created.slotId) {
+      setPendingScrollSlotId(created.slotId);
+    }
+  };
+
+  const handleBatchExperienceChosen = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const inputEl = e.currentTarget;
+    const picked = inputEl.files ? Array.from(inputEl.files) : [];
+    if (picked.length === 0 || !onUploadBatchToGroup) return;
+
+    setBatchUploadState({
+      active: true,
+      current: 1,
+      total: picked.length,
+      percent: 4,
+      error: null,
+      successText: null,
+    });
+
+    const safeFiles: File[] = [];
+    try {
+      for (const rawFile of picked) {
+        const snapshotted = await snapshotBrowserFile(rawFile);
+        const validation = validateMediaUploadFile(snapshotted, 'any');
+        if (!validation.valid) {
+          inputEl.value = '';
+          setBatchUploadState({
+            active: false,
+            current: 0,
+            total: 0,
+            percent: 0,
+            error: `${rawFile.name}: ${validation.error || 'Unsupported file.'}`,
+            successText: null,
+          });
+          return;
+        }
+        safeFiles.push(snapshotted);
+      }
+    } catch (err) {
+      inputEl.value = '';
+      setBatchUploadState({
+        active: false,
+        current: 0,
+        total: 0,
+        percent: 0,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Could not read one of the selected files. Please try again.',
+        successText: null,
+      });
+      return;
+    }
+
+    inputEl.value = '';
+
+    const result = await onUploadBatchToGroup(
+      'proof-feedback',
+      safeFiles,
+      ({ current, total, percent }) => {
+        setBatchUploadState((prev) => ({
+          ...prev,
+          active: true,
+          current,
+          total,
+          percent,
+        }));
+      }
+    );
+
+    if (result.createdSlotIds.length > 0) {
+      setPendingScrollSlotId(
+        result.createdSlotIds[result.createdSlotIds.length - 1]
+      );
+    }
+
+    setBatchUploadState({
+      active: false,
+      current: 0,
+      total: 0,
+      percent: 0,
+      error: result.ok ? null : result.error || 'One or more uploads failed.',
+      successText:
+        result.uploadedCount > 0
+          ? `Uploaded ${result.uploadedCount} new Member ${
+              result.uploadedCount === 1 ? 'Experience' : 'Experiences'
+            } to Student Proofs.`
+          : null,
+    });
+  };
 
   const draftOverrides = useMemo(
     () => sanitizeLandingCopyOverrides(draftValues),
@@ -947,7 +1105,7 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
                 onClick={onJumpToOffers}
                 className="rounded-xl border border-[#8B5CF6]/40 bg-[#8B5CF6]/15 px-3 py-1.5 text-xs font-semibold text-[#F5F6F8] hover:bg-[#8B5CF6]/30 cursor-pointer whitespace-nowrap shrink-0"
               >
-                Edit Hero Countdown & Pricing
+                Edit Hero Pricing &amp; Offer
               </button>
             )}
           </div>
@@ -1099,6 +1257,11 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
       point: pt,
       slotDef: slotMap.get(`problem-roadblock-${idx + 1}`),
     }));
+    const ownerBrandSlots = sortByOrder(
+      ['owner-brand-image', 'owner-brand-image-2']
+        .map((id) => slotMap.get(id))
+        .filter((s): s is SectionSlotDefinition => Boolean(s))
+    );
 
     return (
       <div className="space-y-6">
@@ -1214,6 +1377,148 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
           </div>
         </section>
 
+        {/* Owner & Brand Introduction (Appears Directly Under Frustration Section) */}
+        <article
+          id="admin-owner-brand-card"
+          data-unified-card="owner-brand-story"
+          className="rounded-2xl border border-[#C8F542]/30 bg-[#161A2E] p-5 sm:p-6 space-y-5"
+        >
+          <div className="border-b border-[#F5F6F8]/10 pb-3">
+            <p className="text-xs font-mono-num text-[#C8F542]">
+              Under Frustration Section · Owner &amp; Brand Story
+            </p>
+            <h2 className="mt-1 text-lg font-bold text-[#F5F6F8]">
+              Introduce Website Owner, Brand &amp; What You Have Built
+            </h2>
+            <p className="mt-1 text-xs text-[#9BA3B8]">
+              Upload up to 2 brand or founder images on the left (full uncropped visuals shown) and edit your brand story and achievements right beside them.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+            <div className="xl:col-span-5 space-y-4">
+              {ownerBrandSlots.map((brandSlot, brandIdx) => (
+                <div
+                  key={brandSlot.slotId}
+                  data-unified-card={brandSlot.slotId}
+                  className="rounded-xl border border-[#F5F6F8]/10 bg-[#101323]/70 p-4 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-[#F5F6F8]">
+                      {brandSlot.slotId === 'owner-brand-image'
+                        ? 'Brand / Owner Image 1 (Primary)'
+                        : 'Brand / Owner Image 2 (Secondary)'}
+                    </p>
+                    <span className="text-[11px] font-mono-num text-[#9BA3B8]">
+                      Slot {brandIdx + 1} of {ownerBrandSlots.length}
+                    </span>
+                  </div>
+                  <SlotMediaPanel
+                    slotDef={brandSlot}
+                    assignment={assignments[brandSlot.slotId]}
+                    orderedSiblings={ownerBrandSlots}
+                    siblingIndex={brandIdx}
+                    aspectHint="auto"
+                    cardTitleForCrop={
+                      draftValues.problem_owner_headline ||
+                      brandSlot.slotLabel ||
+                      'Owner & Brand Introduction'
+                    }
+                    onUploadFile={onUploadFileToSlot}
+                    onOpenLibrary={onOpenAssetPicker}
+                    onOpenCrop={onOpenCropModal}
+                    onOpenPreview={onOpenPreview}
+                    onToggleVisible={onToggleSlotVisible}
+                    onUpdatePresentation={onUpdateSlotPresentation}
+                    onMoveOrder={onMoveSlotOrder}
+                    onClearSlot={onClearSlot}
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="xl:col-span-7 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <CopyFieldInput
+                  fieldKey="problem_owner_eyebrow"
+                  draftValues={draftValues}
+                  onChange={handleFieldChange}
+                />
+                <CopyFieldInput
+                  fieldKey="problem_owner_name_role"
+                  draftValues={draftValues}
+                  onChange={handleFieldChange}
+                />
+              </div>
+              <CopyFieldInput
+                fieldKey="problem_owner_headline"
+                draftValues={draftValues}
+                onChange={handleFieldChange}
+              />
+              <CopyFieldInput
+                fieldKey="problem_owner_story"
+                draftValues={draftValues}
+                onChange={handleFieldChange}
+                rows={3}
+              />
+              <CopyFieldInput
+                fieldKey="problem_owner_achievements"
+                draftValues={draftValues}
+                onChange={handleFieldChange}
+                rows={4}
+              />
+
+              {/* 2 Highlight Images Directly Below Achievements */}
+              {(() => {
+                const highlightSlots = sortByOrder(
+                  ['owner-highlight-image-1', 'owner-highlight-image-2']
+                    .map((id) => slotMap.get(id))
+                    .filter((s): s is SectionSlotDefinition => Boolean(s))
+                );
+                if (highlightSlots.length === 0) return null;
+                return (
+                  <div className="pt-4 border-t border-[#F5F6F8]/10 space-y-3">
+                    <div>
+                      <p className="text-xs font-mono-num text-[#C8F542]">
+                        Below &ldquo;Over 3,000 students...&rdquo; Achievements
+                      </p>
+                      <p className="text-xs text-[#9BA3B8]">
+                        Upload up to 2 highlight pictures to appear side-by-side right underneath your achievements list.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {highlightSlots.map((hSlot, idx) => (
+                        <div
+                          key={hSlot.slotId}
+                          data-unified-card={hSlot.slotId}
+                          className="rounded-xl border border-[#F5F6F8]/10 bg-[#101323]/70 p-3.5 space-y-2"
+                        >
+                          <p className="text-xs font-bold text-[#F5F6F8]">
+                            Achievement Highlight Photo {idx + 1}
+                          </p>
+                          <SlotMediaPanel
+                            slotDef={hSlot}
+                            assignment={assignments[hSlot.slotId]}
+                            aspectHint="4:3"
+                            cardTitleForCrop={`Achievement Highlight ${idx + 1}`}
+                            onUploadFile={onUploadFileToSlot}
+                            onOpenLibrary={onOpenAssetPicker}
+                            onOpenCrop={onOpenCropModal}
+                            onOpenPreview={onOpenPreview}
+                            onToggleVisible={onToggleSlotVisible}
+                            onUpdatePresentation={onUpdateSlotPresentation}
+                            onClearSlot={onClearSlot}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        </article>
+
         {/* Closing Statement */}
         <section className="rounded-2xl border border-[#F5F6F8]/12 bg-[#161A2E] p-5 sm:p-6 space-y-4">
           <h2 className="text-base font-bold text-[#F5F6F8]">
@@ -1283,14 +1588,65 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
           </div>
         </section>
 
+        {/* Searchable Telegram Archive — 2 Full-Width Image Cards */}
+        {(() => {
+          const archiveSlots = sortByOrder(
+            ['introducing-archive-image-1', 'introducing-archive-image-2']
+              .map((id) => slotMap.get(id))
+              .filter((s): s is SectionSlotDefinition => Boolean(s))
+          );
+          if (archiveSlots.length === 0) return null;
+          return (
+            <section className="rounded-2xl border border-[#C8F542]/25 bg-[#161A2E] p-5 sm:p-6 space-y-4">
+              <div className="border-b border-[#F5F6F8]/10 pb-3">
+                <p className="text-xs font-mono-num text-[#C8F542]">
+                  Introducing Weekly AI Tools · Under &ldquo;Searchable Telegram Archive&rdquo;
+                </p>
+                <h2 className="mt-1 text-lg font-bold text-[#F5F6F8]">
+                  Two Full-Width Visual Cards (Side-by-Side)
+                </h2>
+                <p className="text-xs text-[#9BA3B8]">
+                  Displayed side-by-side edge-to-edge across the full width of the website right beneath &ldquo;03 · Searchable Telegram Archive&rdquo;.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {archiveSlots.map((aSlot, idx) => (
+                  <div
+                    key={aSlot.slotId}
+                    data-unified-card={aSlot.slotId}
+                    className="rounded-xl border border-[#F5F6F8]/10 bg-[#101323]/70 p-4 space-y-2.5"
+                  >
+                    <p className="text-xs font-bold text-[#F5F6F8]">
+                      Archive Full-Width Card {idx + 1}
+                    </p>
+                    <SlotMediaPanel
+                      slotDef={aSlot}
+                      assignment={assignments[aSlot.slotId]}
+                      aspectHint="16:9"
+                      cardTitleForCrop={`Archive Visual Card ${idx + 1}`}
+                      onUploadFile={onUploadFileToSlot}
+                      onOpenLibrary={onOpenAssetPicker}
+                      onOpenCrop={onOpenCropModal}
+                      onOpenPreview={onOpenPreview}
+                      onToggleVisible={onToggleSlotVisible}
+                      onUpdatePresentation={onUpdateSlotPresentation}
+                      onClearSlot={onClearSlot}
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+          );
+        })()}
+
         {/* Paired 4 AI Resource Cards */}
         <section className="space-y-4">
           <div className="px-1">
             <h2 className="text-base font-bold text-[#F5F6F8]">
-              AI Resource Showcase Cards (Visual + Write-Up Side-by-Side)
+              AI Resource Showcase Cards (Playable Video / Media + Write-Up)
             </h2>
             <p className="text-xs text-[#9BA3B8]">
-              Preview custom uploads or built-in default artwork right next to each card&apos;s category, title, and description.
+              Upload videos (MP4/WebM/MOV) or images for each card. Uploaded videos play directly on click, one card at a time.
             </p>
           </div>
 
@@ -1420,6 +1776,7 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
     const creationSlotMetaMap = new Map(
       PROOF_AREAS.aiCreations.slots.map((s) => [s.slotId, s])
     );
+    const charactersAfterSlot = slotMap.get('showcase-characters-feature-image');
 
     const canonicalFeedbackIndexMap: Record<
       string,
@@ -1544,15 +1901,69 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
                   See every Member Experience image right beside the exact write-up and tag displayed underneath it on the website.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => onAddDynamicSlot('proof-feedback')}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8F542] px-3.5 py-2 text-xs font-bold text-[#101323] hover:bg-[#d4f862] cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
-              >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Add Member Experience</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+                {onUploadBatchToGroup && (
+                  <>
+                    <input
+                      ref={batchExperienceInputRef}
+                      type="file"
+                      multiple
+                      accept="image/*,video/*"
+                      className="hidden"
+                      onChange={handleBatchExperienceChosen}
+                    />
+                    <button
+                      type="button"
+                      disabled={batchUploadState.active}
+                      onClick={() => batchExperienceInputRef.current?.click()}
+                      data-testid="batch-upload-experiences-btn"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8F542]/50 bg-[#101323] px-3.5 py-2 text-xs font-bold text-[#C8F542] hover:bg-[#1b2038] disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {batchUploadState.active ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      <span>
+                        {batchUploadState.active
+                          ? `Uploading ${batchUploadState.current}/${batchUploadState.total} (${batchUploadState.percent}%)`
+                          : 'Upload Experience Files'}
+                      </span>
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleAddAndFocusSlot('proof-feedback')}
+                  data-testid="add-member-experience-btn"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8F542] px-3.5 py-2 text-xs font-bold text-[#101323] hover:bg-[#d4f862] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Add Member Experience</span>
+                </button>
+              </div>
             </div>
+
+            {batchUploadState.error && (
+              <div
+                role="alert"
+                className="flex items-center gap-2 rounded-xl border border-red-500/35 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{batchUploadState.error}</span>
+              </div>
+            )}
+
+            {batchUploadState.successText && (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-xl border border-[#C8F542]/40 bg-[#101323] px-3.5 py-2.5 text-xs text-[#C8F542]"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{batchUploadState.successText}</span>
+              </div>
+            )}
 
             {/* Area Heading Copy */}
             <div className="rounded-xl border border-[#F5F6F8]/10 bg-[#101323]/60 p-4 space-y-4">
@@ -1679,7 +2090,7 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => onAddDynamicSlot('proof-creation')}
+                onClick={() => handleAddAndFocusSlot('proof-creation')}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8F542]/45 bg-[#101323] px-3.5 py-2 text-xs font-semibold text-[#C8F542] hover:bg-[#161A2E] cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1813,6 +2224,66 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
                 );
               })}
             </div>
+
+            {charactersAfterSlot && (
+              <article
+                id="admin-characters-after-image"
+                data-unified-card={charactersAfterSlot.slotId}
+                className="rounded-2xl border border-[#C8F542]/40 bg-[#101323] p-4 sm:p-5 space-y-4"
+              >
+                <div className="border-b border-[#F5F6F8]/10 pb-3">
+                  <p className="text-xs font-mono-num font-bold text-[#C8F542]">
+                    Section 02 Spotlight · Immediately After &ldquo;04 · Characters &amp; Animation&rdquo;
+                  </p>
+                  <h3 className="mt-1 text-base font-bold text-[#F5F6F8]">
+                    Image Placed Right Below &ldquo;04 · Characters &amp; Animation — Talking portraits, consistent personas, and expressive animated worlds.&rdquo;
+                  </h3>
+                  <p className="mt-1 text-xs text-[#9BA3B8]">
+                    Upload, pick from Media Library, or crop the featured image that renders directly underneath Pillar 04 on the website.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+                  <div className="xl:col-span-5">
+                    <SlotMediaPanel
+                      slotDef={charactersAfterSlot}
+                      assignment={assignments[charactersAfterSlot.slotId]}
+                      aspectHint="16:9"
+                      cardTitleForCrop={
+                        draftValues.proof_characters_after_title ||
+                        'Characters & Animation Spotlight Image'
+                      }
+                      onUploadFile={onUploadFileToSlot}
+                      onOpenLibrary={onOpenAssetPicker}
+                      onOpenCrop={onOpenCropModal}
+                      onOpenPreview={onOpenPreview}
+                      onToggleVisible={onToggleSlotVisible}
+                      onUpdatePresentation={onUpdateSlotPresentation}
+                      onClearSlot={onClearSlot}
+                    />
+                  </div>
+
+                  <div className="xl:col-span-7 space-y-4">
+                    <CopyFieldInput
+                      fieldKey="proof_characters_after_tag"
+                      draftValues={draftValues}
+                      onChange={handleFieldChange}
+                    />
+                    <CopyFieldInput
+                      fieldKey="proof_characters_after_title"
+                      draftValues={draftValues}
+                      onChange={handleFieldChange}
+                    />
+                    <CopyFieldInput
+                      fieldKey="proof_characters_after_caption"
+                      draftValues={draftValues}
+                      onChange={handleFieldChange}
+                      rows={3}
+                    />
+                  </div>
+                </div>
+              </article>
+            )}
           </section>
         )}
 
@@ -1830,7 +2301,7 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => onAddDynamicSlot('proof-screenshot')}
+                onClick={() => handleAddAndFocusSlot('proof-screenshot')}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8F542]/45 bg-[#101323] px-3.5 py-2 text-xs font-semibold text-[#C8F542] hover:bg-[#161A2E] cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2079,7 +2550,7 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#8B5CF6]/40 bg-[#8B5CF6]/15 px-3 py-2 text-xs font-semibold text-[#F5F6F8] hover:bg-[#8B5CF6]/30 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Sparkles className="w-3.5 h-3.5 text-[#C8F542]" aria-hidden="true" />
-            <span>Price Numbers & Timers</span>
+            <span>Pricing &amp; Offer Settings</span>
           </button>
         )}
       </div>

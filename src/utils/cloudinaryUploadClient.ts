@@ -1320,6 +1320,109 @@ function chooseMostInformativeError(
   return primary.message ? primary : fallback;
 }
 
+// Cloudinary free/standard image limit is 10,485,760 bytes (10 MB).
+// Compress oversized photos (> 9 MB) and BMP/TIFF/JFIF captures cleanly on-device when possible.
+const CLOUDINARY_SAFE_IMAGE_TARGET_BYTES = 9 * 1024 * 1024;
+const CLOUDINARY_MAX_IMAGE_DIMENSION = 2400;
+
+function encodeCanvasBlob(
+  canvas: HTMLCanvasElement,
+  mimeType: string,
+  quality: number
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob((blob) => resolve(blob), mimeType, quality);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+function loadFileAsImageElement(file: File): Promise<HTMLImageElement | null> {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(null);
+    };
+    img.src = objectUrl;
+  });
+}
+
+export async function prepareImageFileForCloudinaryUpload(
+  file: File
+): Promise<File> {
+  if (!file || typeof document === 'undefined') return file;
+  const normalizedMime = (file.type || '').toLowerCase();
+  const isAnimatedGif =
+    normalizedMime === 'image/gif' || /\.gif$/i.test(file.name);
+  if (isAnimatedGif) return file;
+
+  const needsFormatNormalization =
+    normalizedMime === 'image/bmp' ||
+    normalizedMime === 'image/x-ms-bmp' ||
+    normalizedMime === 'image/tiff' ||
+    /\.(bmp|tiff?|jfif)$/i.test(file.name);
+  const needsSizeCompression = file.size > CLOUDINARY_SAFE_IMAGE_TARGET_BYTES;
+
+  if (!needsFormatNormalization && !needsSizeCompression) {
+    return file;
+  }
+
+  try {
+    const img = await loadFileAsImageElement(file);
+    if (!img || !img.naturalWidth || !img.naturalHeight) {
+      return file;
+    }
+
+    const scale = Math.min(
+      1,
+      CLOUDINARY_MAX_IMAGE_DIMENSION /
+        Math.max(img.naturalWidth, img.naturalHeight)
+    );
+    const targetW = Math.max(1, Math.round(img.naturalWidth * scale));
+    const targetH = Math.max(1, Math.round(img.naturalHeight * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    for (const mime of ['image/webp', 'image/jpeg'] as const) {
+      for (const quality of [0.9, 0.8, 0.68]) {
+        const blob = await encodeCanvasBlob(canvas, mime, quality);
+        if (
+          blob &&
+          blob.size > 0 &&
+          blob.size <= CLOUDINARY_SAFE_IMAGE_TARGET_BYTES
+        ) {
+          const ext = mime === 'image/webp' ? 'webp' : 'jpg';
+          const baseName =
+            file.name.replace(/\.[^/.]+$/, '').trim() || 'upload';
+          return new File([blob], `${baseName}.${ext}`, {
+            type: mime,
+            lastModified: file.lastModified || Date.now(),
+          });
+        }
+      }
+    }
+  } catch {
+    // Fall back safely to original file if browser canvas cannot decode format (e.g. HEIC)
+  }
+  return file;
+}
+
 /**
  * Dual-path resilient Cloudinary uploader:
  * - For videos (up to 100 MB) and images > 768 KiB:
@@ -1333,6 +1436,16 @@ function chooseMostInformativeError(
 export async function uploadMediaToCloudinary(
   options: UploadMediaToCloudinaryOptions
 ): Promise<CloudinaryUploadSuccessPayload> {
+  const preparedFile =
+    options.resourceType === 'image'
+      ? await prepareImageFileForCloudinaryUpload(options.file)
+      : options.file;
+
+  const effectiveOptions: UploadMediaToCloudinaryOptions =
+    preparedFile === options.file
+      ? options
+      : { ...options, file: preparedFile };
+
   const {
     file,
     resourceType,
@@ -1340,7 +1453,7 @@ export async function uploadMediaToCloudinary(
     publicCloudNameOverride,
     unsignedPresetOverride,
     onProgress,
-  } = options;
+  } = effectiveOptions;
 
   if (!file || file.size <= 0) {
     throw createUploadError(
@@ -1354,13 +1467,13 @@ export async function uploadMediaToCloudinary(
     Boolean(publicCloudNameOverride?.trim() && unsignedPresetOverride?.trim());
 
   if (hasCustomClientUnsignedOnly) {
-    return uploadDirectChunkedToCloudinary(options);
+    return uploadDirectChunkedToCloudinary(effectiveOptions);
   }
 
   // Videos and files > 768 KiB: Staged Micro-Chunk Server Proxy -> Direct Signed Chunked Fallback
   if (resourceType === 'video' || file.size > SMALL_IMAGE_PROXY_MAX_BYTES) {
     try {
-      return await uploadViaStagedServerProxy(options);
+      return await uploadViaStagedServerProxy(effectiveOptions);
     } catch (stagedErr) {
       if (isStrictValidationOrAuthError(stagedErr)) {
         throw stagedErr;
@@ -1371,7 +1484,7 @@ export async function uploadMediaToCloudinary(
       }
 
       try {
-        return await uploadDirectChunkedToCloudinary(options);
+        return await uploadDirectChunkedToCloudinary(effectiveOptions);
       } catch (directErr) {
         throw chooseMostInformativeError(stagedErr, directErr);
       }
@@ -1380,7 +1493,7 @@ export async function uploadMediaToCloudinary(
 
   // Small images (<= 768 KiB): Single-shot Server Proxy -> Staged Micro-Chunk -> Direct Signed Fallback
   try {
-    return await uploadViaServerProxy(options);
+    return await uploadViaServerProxy(effectiveOptions);
   } catch (proxyErr) {
     if (isStrictValidationOrAuthError(proxyErr)) {
       throw proxyErr;
@@ -1391,14 +1504,14 @@ export async function uploadMediaToCloudinary(
     }
 
     try {
-      return await uploadViaStagedServerProxy(options);
+      return await uploadViaStagedServerProxy(effectiveOptions);
     } catch (stagedErr) {
       if (isStrictValidationOrAuthError(stagedErr)) {
         throw stagedErr;
       }
 
       try {
-        return await uploadDirectChunkedToCloudinary(options);
+        return await uploadDirectChunkedToCloudinary(effectiveOptions);
       } catch (directErr) {
         throw chooseMostInformativeError(stagedErr, directErr);
       }

@@ -127,10 +127,16 @@ export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/jpeg',
   'image/jpg',
+  'image/pjpeg',
   'image/png',
   'image/webp',
   'image/gif',
   'image/avif',
+  'image/heic',
+  'image/heif',
+  'image/bmp',
+  'image/x-ms-bmp',
+  'image/tiff',
 ]);
 
 const ALLOWED_VIDEO_MIME_TYPES = new Set([
@@ -146,7 +152,7 @@ const ALLOWED_VIDEO_MIME_TYPES = new Set([
   'video/mpeg',
 ]);
 
-const IMAGE_EXTENSION_RE = /\.(jpe?g|png|webp|gif|avif)$/i;
+const IMAGE_EXTENSION_RE = /\.(jpe?g|jfif|png|webp|gif|avif|heic|heif|bmp|tiff?)$/i;
 const VIDEO_EXTENSION_RE = /\.(mp4|webm|mov|m4v|ogv|mkv|3gp|avi)$/i;
 
 /**
@@ -309,8 +315,165 @@ export const CANONICAL_WEBSITE_MEDIA_SLOTS: WebsiteMediaSlotSpec[] = [
     defaultOrder: 6,
     searchKeywords: ['problem', 'frustration', 'roadblock', 'card 6', 'too many tools', 'worth your time', 'background'],
   },
+  {
+    slotId: 'owner-brand-image',
+    websiteSectionKey: 'problem',
+    websiteSectionTitle: 'Problem Section',
+    categoryLabel: 'Owner & Brand Story',
+    slotName: 'Owner & Brand Image 1 (Primary)',
+    description:
+      'First portrait or showcase image introducing the website owner and brand behind Weekly AI Tools directly under the frustration section.',
+    expectedType: 'any',
+    recommendedCategory: 'General Website Media',
+    aspectRatio: '4:3',
+    defaultFocalPosition: 'center',
+    defaultObjectFit: 'contain',
+    defaultAltText: 'Founder and brand behind Weekly AI Tools',
+    publicSectionId: 'the-problem',
+    defaultOrder: 7,
+    searchKeywords: [
+      'owner',
+      'founder',
+      'brand',
+      'about',
+      'frustration',
+      'problem',
+      'achievements',
+      'story',
+      'image 1',
+    ],
+  },
+  {
+    slotId: 'owner-brand-image-2',
+    websiteSectionKey: 'problem',
+    websiteSectionTitle: 'Problem Section',
+    categoryLabel: 'Owner & Brand Story',
+    slotName: 'Owner & Brand Image 2 (Secondary)',
+    description:
+      'Second brand, founder, studio, or achievement showcase image displayed in the Brand Introduction section directly under the frustration section.',
+    expectedType: 'any',
+    recommendedCategory: 'General Website Media',
+    aspectRatio: '4:3',
+    defaultFocalPosition: 'center',
+    defaultObjectFit: 'contain',
+    defaultAltText: 'Brand highlights and work by Weekly AI Tools',
+    publicSectionId: 'the-problem',
+    defaultOrder: 8,
+    searchKeywords: [
+      'owner',
+      'founder',
+      'brand',
+      'about',
+      'frustration',
+      'problem',
+      'achievements',
+      'story',
+      'image 2',
+    ],
+  },
 
-  // SOLUTION SECTION (4 independent creative capability cards with bundled defaults)
+  {
+    slotId: 'owner-highlight-image-1',
+    websiteSectionKey: 'problem',
+    websiteSectionTitle: 'Problem Section',
+    categoryLabel: 'Owner Achievements Highlights',
+    slotName: 'Below Achievements — Highlight Image 1',
+    description:
+      'First uploadable image displayed directly underneath "Over 3,000 students taught how to use AI to bring their imagination to reality visually".',
+    expectedType: 'any',
+    recommendedCategory: 'General Website Media',
+    aspectRatio: '4:3',
+    defaultFocalPosition: 'center',
+    defaultObjectFit: 'cover',
+    defaultAltText: 'Community and student impact highlight image 1',
+    publicSectionId: 'the-problem',
+    defaultOrder: 9,
+    searchKeywords: [
+      'owner',
+      'achievements',
+      '3000 students',
+      'highlight',
+      'problem',
+      'image 1',
+    ],
+  },
+  {
+    slotId: 'owner-highlight-image-2',
+    websiteSectionKey: 'problem',
+    websiteSectionTitle: 'Problem Section',
+    categoryLabel: 'Owner Achievements Highlights',
+    slotName: 'Below Achievements — Highlight Image 2',
+    description:
+      'Second uploadable image displayed side-by-side underneath "Over 3,000 students taught how to use AI to bring their imagination to reality visually".',
+    expectedType: 'any',
+    recommendedCategory: 'General Website Media',
+    aspectRatio: '4:3',
+    defaultFocalPosition: 'center',
+    defaultObjectFit: 'cover',
+    defaultAltText: 'Community and student impact highlight image 2',
+    publicSectionId: 'the-problem',
+    defaultOrder: 10,
+    searchKeywords: [
+      'owner',
+      'achievements',
+      '3000 students',
+      'highlight',
+      'problem',
+      'image 2',
+    ],
+  },
+
+  // SOLUTION & INTRODUCING SECTION (Full-width archive cards + 4 playable video capability cards)
+  {
+    slotId: 'introducing-archive-image-1',
+    websiteSectionKey: 'solution',
+    websiteSectionTitle: 'Solution Section',
+    categoryLabel: 'Searchable Telegram Archive (Full-Width)',
+    slotName: 'Under Searchable Telegram Archive — Card 1 (Left)',
+    description:
+      'Left side-by-side full-width image card displayed directly beneath "03 · Searchable Telegram Archive".',
+    expectedType: 'any',
+    recommendedCategory: 'Telegram Screenshots',
+    aspectRatio: '16:9',
+    defaultFocalPosition: 'center',
+    defaultObjectFit: 'cover',
+    defaultAltText: 'Searchable Telegram Archive visual showcase card 1',
+    publicSectionId: 'introducing-weekly-ai-tools',
+    defaultOrder: 0,
+    searchKeywords: [
+      'introducing',
+      'telegram',
+      'searchable archive',
+      'archive',
+      'full width',
+      'card 1',
+    ],
+  },
+  {
+    slotId: 'introducing-archive-image-2',
+    websiteSectionKey: 'solution',
+    websiteSectionTitle: 'Solution Section',
+    categoryLabel: 'Searchable Telegram Archive (Full-Width)',
+    slotName: 'Under Searchable Telegram Archive — Card 2 (Right)',
+    description:
+      'Right side-by-side full-width image card displayed directly beneath "03 · Searchable Telegram Archive".',
+    expectedType: 'any',
+    recommendedCategory: 'Telegram Screenshots',
+    aspectRatio: '16:9',
+    defaultFocalPosition: 'center',
+    defaultObjectFit: 'cover',
+    defaultAltText: 'Searchable Telegram Archive visual showcase card 2',
+    publicSectionId: 'introducing-weekly-ai-tools',
+    defaultOrder: 0,
+    searchKeywords: [
+      'introducing',
+      'telegram',
+      'searchable archive',
+      'archive',
+      'full width',
+      'card 2',
+    ],
+  },
   {
     slotId: 'resource-ai-video-tools',
     websiteSectionKey: 'solution',
@@ -318,7 +481,7 @@ export const CANONICAL_WEBSITE_MEDIA_SLOTS: WebsiteMediaSlotSpec[] = [
     categoryLabel: '01 · AI Video',
     slotName: 'AI Video Creation',
     description:
-      'Featured widescreen visual for Card 01 (AI Video Creation) in the Solution section.',
+      'Interactive video (MP4/WebM/MOV) or image for Card 01 (AI Video Creation) in What Members Can Create. Only one card video plays at a time.',
     expectedType: 'any',
     recommendedCategory: 'AI Video Examples',
     aspectRatio: '16:9',
@@ -339,7 +502,7 @@ export const CANONICAL_WEBSITE_MEDIA_SLOTS: WebsiteMediaSlotSpec[] = [
     categoryLabel: '02 · AI Image',
     slotName: 'AI Image Creation',
     description:
-      'Editorial portrait visual for Card 02 (AI Image Creation) in the Solution section.',
+      'Interactive video (MP4/WebM/MOV) or image for Card 02 (AI Image Creation) in What Members Can Create. Only one card video plays at a time.',
     expectedType: 'any',
     recommendedCategory: 'AI Image Examples',
     aspectRatio: '4:3',
@@ -351,7 +514,7 @@ export const CANONICAL_WEBSITE_MEDIA_SLOTS: WebsiteMediaSlotSpec[] = [
     defaultMediaType: 'image',
     publicSectionId: 'the-solution',
     defaultOrder: 2,
-    searchKeywords: ['solution', 'ai image creation', 'image', 'portrait', 'card 2', 'art'],
+    searchKeywords: ['solution', 'ai image creation', 'image', 'portrait', 'video', 'card 2', 'art'],
   },
   {
     slotId: 'resource-animation-portraits',
@@ -360,7 +523,7 @@ export const CANONICAL_WEBSITE_MEDIA_SLOTS: WebsiteMediaSlotSpec[] = [
     categoryLabel: '03 · Animation & Storytelling',
     slotName: 'Animation & Talking Characters',
     description:
-      'Stylized character visual for Card 03 (Animation & Talking Characters) in the Solution section.',
+      'Interactive video (MP4/WebM/MOV) or image for Card 03 (Animation & Talking Characters) in What Members Can Create. Only one card video plays at a time.',
     expectedType: 'any',
     recommendedCategory: 'Animation Examples',
     aspectRatio: '4:3',
@@ -378,6 +541,7 @@ export const CANONICAL_WEBSITE_MEDIA_SLOTS: WebsiteMediaSlotSpec[] = [
       'talking characters',
       'character',
       'storytelling',
+      'video',
       'card 3',
     ],
   },
@@ -388,7 +552,7 @@ export const CANONICAL_WEBSITE_MEDIA_SLOTS: WebsiteMediaSlotSpec[] = [
     categoryLabel: '04 · Creative Marketing',
     slotName: 'AI Advertisements & Creative Content',
     description:
-      'Wide showcase visual for Card 04 (AI Advertisements & Creative Content) in the Solution section.',
+      'Interactive video (MP4/WebM/MOV) or image for Card 04 (AI Advertisements & Creative Content) in What Members Can Create. Only one card video plays at a time.',
     expectedType: 'any',
     recommendedCategory: 'AI Advertisement Examples',
     aspectRatio: '16:9',
@@ -406,6 +570,7 @@ export const CANONICAL_WEBSITE_MEDIA_SLOTS: WebsiteMediaSlotSpec[] = [
       'advertisement',
       'creative content',
       'marketing',
+      'video',
       'card 4',
     ],
   },
@@ -519,6 +684,32 @@ export const CANONICAL_WEBSITE_MEDIA_SLOTS: WebsiteMediaSlotSpec[] = [
     publicSectionId: 'testimonials-and-proof',
     defaultOrder: 6,
     searchKeywords: ['proof', 'creation', 'ai image creations', 'image', 'visual', 'photorealistic'],
+  },
+  {
+    slotId: 'showcase-characters-feature-image',
+    websiteSectionKey: 'proof',
+    websiteSectionTitle: 'Proof & Results Section',
+    categoryLabel: 'What AI Can Create — Characters & Animation Image',
+    slotName: 'Image After "04 · Characters & Animation"',
+    description:
+      'Displayed immediately below "04 · Characters & Animation — Talking portraits, consistent personas, and expressive animated worlds." in Section 2.',
+    expectedType: 'any',
+    recommendedCategory: 'Animation Examples',
+    aspectRatio: '16:9',
+    defaultFocalPosition: 'center',
+    defaultObjectFit: 'cover',
+    defaultAltText: 'AI characters and animation showcase image',
+    publicSectionId: 'ai-visual-showcase',
+    defaultOrder: 7,
+    searchKeywords: [
+      'characters',
+      'animation',
+      'pillar 4',
+      '04',
+      'what ai can create',
+      'showcase',
+      'image',
+    ],
   },
 
   // 2. Member Feedback (Proof Block 02)
@@ -664,7 +855,7 @@ export function resolveObjectFitClass(
 }
 
 export function resolveSlotPresentation(
-  assignment?: SectionAssignmentRecord | null,
+  assignment?: Partial<SectionAssignmentRecord> | null,
   defaults?: {
     focalPosition?: MediaFocalPosition;
     objectFit?: MediaObjectFit;
@@ -867,25 +1058,36 @@ export function validateMediaUploadFile(
   }
 
   const normalizedType = (file.type || '').toLowerCase().split(';')[0].trim();
+  const isSvg =
+    normalizedType === 'image/svg+xml' || /\.svg$/i.test(file.name);
+  if (isSvg) {
+    return {
+      valid: false,
+      error:
+        'SVG files are not supported. Please upload a JPG, PNG, WEBP, GIF, AVIF, or HEIC image.',
+    };
+  }
+
   const isImage =
     ALLOWED_IMAGE_MIME_TYPES.has(normalizedType) ||
+    normalizedType.startsWith('image/') ||
     ((!normalizedType || normalizedType === 'application/octet-stream') &&
-      IMAGE_EXTENSION_RE.test(file.name)) ||
-    (normalizedType.startsWith('image/') && IMAGE_EXTENSION_RE.test(file.name));
+      IMAGE_EXTENSION_RE.test(file.name));
 
   const isVideo =
-    ALLOWED_VIDEO_MIME_TYPES.has(normalizedType) ||
-    ((!normalizedType || normalizedType === 'application/octet-stream') &&
-      VIDEO_EXTENSION_RE.test(file.name)) ||
-    (normalizedType.startsWith('video/') && VIDEO_EXTENSION_RE.test(file.name));
+    !isImage &&
+    (ALLOWED_VIDEO_MIME_TYPES.has(normalizedType) ||
+      normalizedType.startsWith('video/') ||
+      ((!normalizedType || normalizedType === 'application/octet-stream') &&
+        VIDEO_EXTENSION_RE.test(file.name)));
 
   if (!isImage && !isVideo) {
     return {
       valid: false,
       error:
         expectedType === 'image'
-          ? 'Unsupported file format. Please upload a JPG, PNG, WEBP, GIF, or AVIF image.'
-          : 'Unsupported file format. Please upload an image (JPG, PNG, WEBP, AVIF) or video (MP4, WEBM, MOV).',
+          ? 'Unsupported file format. Please upload a JPG, PNG, WEBP, GIF, AVIF, or HEIC image.'
+          : 'Unsupported file format. Please upload an image (JPG, PNG, WEBP, AVIF, HEIC) or video (MP4, WEBM, MOV).',
     };
   }
 
@@ -893,7 +1095,7 @@ export function validateMediaUploadFile(
     return {
       valid: false,
       error:
-        'This image slot only accepts images (JPG, PNG, WEBP, GIF, or AVIF). Video files are not allowed here.',
+        'This image slot only accepts images (JPG, PNG, WEBP, GIF, AVIF, or HEIC). Video files are not allowed here.',
     };
   }
 
