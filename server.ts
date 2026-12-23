@@ -58,6 +58,17 @@ import {
   type PageLayoutPayload,
   validatePageLayoutPayload,
 } from './src/utils/pageBuilder.ts';
+import {
+  createDefaultSection2SalesLetter,
+  type Section2SalesLetterDocument,
+  validateSection2SalesLetterDocument,
+} from './src/utils/section2SalesLetter.ts';
+import {
+  DEFAULT_VISUAL_EDITOR_META,
+  type VisualEditorDraftSnapshot,
+  type VisualEditorMeta,
+  validateVisualEditorMeta,
+} from './src/utils/visualEditor.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -71,6 +82,18 @@ const landingCopyOverridesPath = path.resolve(
   'landing-copy-overrides.json'
 );
 const pageLayoutConfigPath = path.resolve(__dirname, 'page-layout.json');
+const section2SalesLetterPath = path.resolve(
+  __dirname,
+  'section2-sales-letter.json'
+);
+const visualEditorPublishedPath = path.resolve(
+  __dirname,
+  'visual-editor-published.json'
+);
+const visualEditorDraftPath = path.resolve(
+  __dirname,
+  'visual-editor-draft.json'
+);
 const visitorOfferStorePath = path.resolve(__dirname, 'visitor-offers.json');
 const sectionAssignmentsCachePath = path.resolve(
   __dirname,
@@ -514,6 +537,58 @@ function loadPersistedPageLayoutPayload(): PageLayoutPayload {
 let currentPageLayoutPayload: PageLayoutPayload =
   loadPersistedPageLayoutPayload();
 
+function loadPersistedSection2SalesLetter(): Section2SalesLetterDocument | null {
+  if (fs.existsSync(section2SalesLetterPath)) {
+    try {
+      const raw = JSON.parse(
+        fs.readFileSync(section2SalesLetterPath, 'utf8')
+      );
+      const { sanitized } = validateSection2SalesLetterDocument(raw);
+      return sanitized;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+let currentSection2SalesLetter: Section2SalesLetterDocument | null =
+  loadPersistedSection2SalesLetter();
+
+function loadPersistedVisualEditorPublished(): VisualEditorMeta {
+  if (fs.existsSync(visualEditorPublishedPath)) {
+    try {
+      const raw = JSON.parse(
+        fs.readFileSync(visualEditorPublishedPath, 'utf8')
+      );
+      return validateVisualEditorMeta(raw).sanitized;
+    } catch {
+      return { ...DEFAULT_VISUAL_EDITOR_META };
+    }
+  }
+  return { ...DEFAULT_VISUAL_EDITOR_META };
+}
+
+let currentVisualEditorMeta: VisualEditorMeta =
+  loadPersistedVisualEditorPublished();
+
+function loadPersistedVisualEditorDraft(): VisualEditorDraftSnapshot | null {
+  if (fs.existsSync(visualEditorDraftPath)) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(visualEditorDraftPath, 'utf8'));
+      if (raw && typeof raw === 'object') {
+        return raw as VisualEditorDraftSnapshot;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+let currentVisualEditorDraft: VisualEditorDraftSnapshot | null =
+  loadPersistedVisualEditorDraft();
+
 // Read Firebase project ID from firebase-applet-config.json for verifyIdToken(token)
 const firebaseConfigPath = path.resolve(__dirname, 'firebase-applet-config.json');
 let firebaseProjectId = '';
@@ -539,6 +614,7 @@ if (fs.existsSync(firebaseConfigPath)) {
 interface CachedSectionAssignmentsPayload {
   assignments: Record<string, Record<string, unknown>>;
   fetchedAt: number;
+  deletedSlots?: Record<string, number>;
 }
 
 function decodeFirestoreRestValue(val: Record<string, unknown> | undefined): unknown {
@@ -552,6 +628,8 @@ function decodeFirestoreRestValue(val: Record<string, unknown> | undefined): unk
   return undefined;
 }
 
+const deletedSectionSlotTimestamps: Record<string, number> = {};
+
 function loadPersistedSectionAssignmentsCache(): CachedSectionAssignmentsPayload {
   if (fs.existsSync(sectionAssignmentsCachePath)) {
     try {
@@ -559,6 +637,13 @@ function loadPersistedSectionAssignmentsCache(): CachedSectionAssignmentsPayload
         fs.readFileSync(sectionAssignmentsCachePath, 'utf8')
       ) as CachedSectionAssignmentsPayload;
       if (raw && typeof raw.assignments === 'object' && raw.assignments !== null) {
+        if (raw.deletedSlots && typeof raw.deletedSlots === 'object') {
+          for (const [k, v] of Object.entries(raw.deletedSlots)) {
+            if (typeof v === 'number' && Number.isFinite(v)) {
+              deletedSectionSlotTimestamps[k] = v;
+            }
+          }
+        }
         return {
           assignments: raw.assignments,
           fetchedAt: typeof raw.fetchedAt === 'number' ? raw.fetchedAt : 0,
@@ -574,6 +659,25 @@ function loadPersistedSectionAssignmentsCache(): CachedSectionAssignmentsPayload
 let cachedSectionAssignments: CachedSectionAssignmentsPayload =
   loadPersistedSectionAssignmentsCache();
 const SECTION_ASSIGNMENTS_CACHE_TTL_MS = 20_000;
+
+function persistSectionAssignmentsCache(): void {
+  try {
+    fs.writeFileSync(
+      sectionAssignmentsCachePath,
+      JSON.stringify(
+        {
+          ...cachedSectionAssignments,
+          deletedSlots: deletedSectionSlotTimestamps,
+        },
+        null,
+        2
+      ),
+      'utf8'
+    );
+  } catch {
+    // ignore disk write failures on read-only systems
+  }
+}
 
 async function refreshPublicSectionAssignments(): Promise<CachedSectionAssignmentsPayload> {
   if (!firebaseProjectId || !firebaseApiKey) {
@@ -636,7 +740,36 @@ async function refreshPublicSectionAssignments(): Promise<CachedSectionAssignmen
         typeof decoded.secureUrl === 'string' &&
         decoded.secureUrl.startsWith('https://')
       ) {
+        const fsUpdatedMs =
+          typeof decoded.updatedAt === 'string'
+            ? Date.parse(decoded.updatedAt) || 0
+            : typeof decoded.updatedAt === 'number'
+              ? decoded.updatedAt
+              : 0;
+        const deletedAt = deletedSectionSlotTimestamps[decoded.slotId] || 0;
+        if (deletedAt > 0 && deletedAt >= fsUpdatedMs) {
+          continue;
+        }
         nextMap[decoded.slotId] = decoded;
+      }
+    }
+
+    for (const [slotId, cachedRec] of Object.entries(
+      cachedSectionAssignments.assignments
+    )) {
+      const localAt =
+        cachedRec && typeof cachedRec._localPublishAt === 'number'
+          ? cachedRec._localPublishAt
+          : 0;
+      if (localAt > 0) {
+        const fsRec = nextMap[slotId];
+        const fsUpdatedMs =
+          fsRec && typeof fsRec.updatedAt === 'string'
+            ? Date.parse(fsRec.updatedAt) || 0
+            : 0;
+        if (localAt >= fsUpdatedMs) {
+          nextMap[slotId] = cachedRec;
+        }
       }
     }
 
@@ -645,20 +778,74 @@ async function refreshPublicSectionAssignments(): Promise<CachedSectionAssignmen
       fetchedAt: Date.now(),
     };
 
-    try {
-      fs.writeFileSync(
-        sectionAssignmentsCachePath,
-        JSON.stringify(cachedSectionAssignments, null, 2),
-        'utf8'
-      );
-    } catch {
-      // ignore disk write failures on read-only systems
-    }
+    persistSectionAssignmentsCache();
   } catch {
     // keep cached assignments when upstream Firestore REST is temporarily offline
   }
 
   return cachedSectionAssignments;
+}
+
+async function fetchPublicMediaAssetsRest(): Promise<
+  Array<Record<string, unknown>>
+> {
+  if (!firebaseProjectId || !firebaseApiKey) {
+    return [];
+  }
+
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseProjectId
+  )}/databases/${encodeURIComponent(firebaseDatabaseId)}/documents:runQuery?key=${encodeURIComponent(
+    firebaseApiKey
+  )}`;
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'mediaAssets' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'isPublic' },
+              op: 'EQUAL',
+              value: { booleanValue: true },
+            },
+          },
+          limit: 250,
+        },
+      }),
+      signal: AbortSignal.timeout(6000),
+    });
+
+    if (!response.ok) return [];
+    const rows = (await response.json()) as Array<{
+      document?: { fields?: Record<string, Record<string, unknown>> };
+    }>;
+    if (!Array.isArray(rows)) return [];
+
+    const assets: Array<Record<string, unknown>> = [];
+    for (const row of rows) {
+      const fields = row.document?.fields;
+      if (!fields) continue;
+      const decoded: Record<string, unknown> = {};
+      for (const [key, rawVal] of Object.entries(fields)) {
+        const val = decodeFirestoreRestValue(rawVal);
+        if (val !== undefined) decoded[key] = val;
+      }
+      if (
+        typeof decoded.id === 'string' &&
+        typeof decoded.secureUrl === 'string' &&
+        decoded.secureUrl.startsWith('https://')
+      ) {
+        assets.push(decoded);
+      }
+    }
+    return assets;
+  } catch {
+    return [];
+  }
 }
 
 const adminApp = firebaseProjectId
@@ -763,7 +950,7 @@ async function startServer() {
 
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '4mb' }));
 
   // Lightweight gzip compression for HTML/JS/CSS/JSON/SVG responses (no extra dependency)
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -1858,6 +2045,65 @@ async function startServer() {
   });
 
   /**
+   * GET /api/section2-sales-letter
+   * Returns the published modular Section 2 direct-response sales letter if saved.
+   */
+  app.get('/api/section2-sales-letter', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+    if (!currentSection2SalesLetter) {
+      res.json({
+        saved: false,
+        document: createDefaultSection2SalesLetter(),
+      });
+      return;
+    }
+    res.json({
+      saved: true,
+      document: currentSection2SalesLetter,
+    });
+  });
+
+  /**
+   * POST /api/section2-sales-letter
+   * Admin-authenticated save of the modular Section 2 sales letter & video strips.
+   */
+  app.post(
+    '/api/section2-sales-letter',
+    requireAdminAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const validation = validateSection2SalesLetterDocument(req.body || {});
+      if (!validation.valid) {
+        res.status(400).json({
+          error: validation.errors.join(' '),
+          errors: validation.errors,
+        });
+        return;
+      }
+
+      currentSection2SalesLetter = {
+        ...validation.sanitized,
+        isPublic: true,
+        updatedAt: Date.now(),
+      };
+
+      try {
+        fs.writeFileSync(
+          section2SalesLetterPath,
+          JSON.stringify(currentSection2SalesLetter, null, 2),
+          'utf8'
+        );
+      } catch {
+        // ignore write errors on read-only filesystems
+      }
+
+      res.json({
+        saved: true,
+        document: currentSection2SalesLetter,
+      });
+    }
+  );
+
+  /**
    * GET /api/section-assignments
    * Returns public visible section media assignments via cached Firestore REST lookup
    * so mobile visitors receive all live Cloudinary media immediately even if WebChannel fails.
@@ -1871,12 +2117,81 @@ async function startServer() {
     if (
       forceRefresh ||
       isStale ||
-      Object.keys(cachedSectionAssignments.assignments).length === 0
+      (cachedSectionAssignments.fetchedAt === 0 &&
+        Object.keys(cachedSectionAssignments.assignments).length === 0)
     ) {
       await refreshPublicSectionAssignments();
     }
     res.json(cachedSectionAssignments);
   });
+
+  /**
+   * POST /api/section-assignments/sync
+   * Admin-only endpoint to mirror slot upserts, clears, and dynamic slot deletions
+   * immediately into the server cache so reloads and visitors reflect removals cleanly.
+   */
+  app.post(
+    '/api/section-assignments/sync',
+    requireAdminAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!isSameOriginOrCustomHeader(req)) {
+        res.status(403).json({ error: 'Invalid request origin.' });
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        upserts?: Record<string, Record<string, unknown>>;
+        deletes?: unknown;
+      };
+      const now = Date.now();
+      const nextAssignments = { ...cachedSectionAssignments.assignments };
+
+      if (Array.isArray(body.deletes)) {
+        for (const rawId of body.deletes) {
+          if (typeof rawId === 'string' && rawId.trim()) {
+            const slotId = rawId.trim().slice(0, 128);
+            delete nextAssignments[slotId];
+            deletedSectionSlotTimestamps[slotId] = now;
+          }
+        }
+      }
+
+      if (body.upserts && typeof body.upserts === 'object') {
+        for (const [slotId, rec] of Object.entries(body.upserts)) {
+          if (!rec || typeof rec !== 'object') continue;
+          const url = typeof rec.secureUrl === 'string' ? rec.secureUrl.trim() : '';
+          if (
+            !url ||
+            rec.visible === false ||
+            rec.resourceType === 'none'
+          ) {
+            delete nextAssignments[slotId];
+            deletedSectionSlotTimestamps[slotId] = now;
+            continue;
+          }
+          if (!url.startsWith('https://')) continue;
+          delete deletedSectionSlotTimestamps[slotId];
+          nextAssignments[slotId] = {
+            ...rec,
+            slotId,
+            _localPublishAt: now,
+          };
+        }
+      }
+
+      cachedSectionAssignments = {
+        assignments: nextAssignments,
+        fetchedAt: now,
+      };
+      persistSectionAssignmentsCache();
+
+      res.json({
+        synced: true,
+        assignments: cachedSectionAssignments.assignments,
+      });
+    }
+  );
 
   /**
    * POST /api/page-layout
@@ -1911,6 +2226,292 @@ async function startServer() {
       }
 
       res.json(currentPageLayoutPayload);
+    }
+  );
+
+  /**
+   * GET /api/visual-editor/published
+   * Public read-only styling & media presentation settings published by an admin.
+   */
+  app.get('/api/visual-editor/published', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+    res.json(currentVisualEditorMeta);
+  });
+
+  /**
+   * GET /api/visual-editor/draft
+   * Admin-only endpoint returning the saved work-in-progress visual editor draft.
+   */
+  app.get(
+    '/api/visual-editor/draft',
+    requireAdminAuth,
+    (_req: AuthenticatedRequest, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ draft: currentVisualEditorDraft });
+    }
+  );
+
+  /**
+   * POST /api/visual-editor/draft
+   * Admin-only save of a work-in-progress visual editor draft (never alters public live site).
+   */
+  app.post(
+    '/api/visual-editor/draft',
+    requireAdminAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!isSameOriginOrCustomHeader(req)) {
+        res.status(403).json({ error: 'Invalid request origin.' });
+        return;
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const copyCheck = validateLandingCopyPayload({
+        overrides: body.copyOverrides || {},
+        updatedAt: Date.now(),
+      });
+      const layoutCheck = validatePageLayoutPayload({
+        sections: body.pageSections || [],
+        updatedAt: Date.now(),
+      });
+      const section2Check = validateSection2SalesLetterDocument(
+        body.section2SalesLetter || createDefaultSection2SalesLetter()
+      );
+      const metaCheck = validateVisualEditorMeta({
+        textStyles: body.textStyles || {},
+        mediaSettings: body.mediaSettings || {},
+        updatedAt: Date.now(),
+      });
+
+      if (!copyCheck.valid || !layoutCheck.valid || !section2Check.valid || !metaCheck.valid) {
+        res.status(400).json({
+          error: [
+            ...copyCheck.errors,
+            ...layoutCheck.errors,
+            ...section2Check.errors,
+            ...metaCheck.errors,
+          ].join(' '),
+        });
+        return;
+      }
+
+      const rawAssignments =
+        body.assignments && typeof body.assignments === 'object'
+          ? (body.assignments as Record<string, unknown>)
+          : {};
+
+      const nextDraft: VisualEditorDraftSnapshot = {
+        copyOverrides: copyCheck.sanitized.overrides,
+        textStyles: metaCheck.sanitized.textStyles,
+        pageSections: layoutCheck.sanitized.sections,
+        section2SalesLetter: section2Check.sanitized,
+        assignments: rawAssignments as VisualEditorDraftSnapshot['assignments'],
+        mediaSettings: metaCheck.sanitized.mediaSettings,
+        updatedAt: Date.now(),
+      };
+
+      currentVisualEditorDraft = nextDraft;
+      try {
+        fs.writeFileSync(
+          visualEditorDraftPath,
+          JSON.stringify(nextDraft, null, 2),
+          'utf8'
+        );
+      } catch {
+        // ignore disk write errors
+      }
+
+      res.json({ draft: nextDraft });
+    }
+  );
+
+  /**
+   * DELETE /api/visual-editor/draft
+   * Admin-only endpoint to discard an unsaved/saved visual editor draft.
+   */
+  app.delete(
+    '/api/visual-editor/draft',
+    requireAdminAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!isSameOriginOrCustomHeader(req)) {
+        res.status(403).json({ error: 'Invalid request origin.' });
+        return;
+      }
+      currentVisualEditorDraft = null;
+      try {
+        if (fs.existsSync(visualEditorDraftPath)) {
+          fs.unlinkSync(visualEditorDraftPath);
+        }
+      } catch {
+        // ignore unlink errors
+      }
+      res.json({ cleared: true });
+    }
+  );
+
+  /**
+   * POST /api/visual-editor/publish
+   * Admin-only atomic commit of copy overrides, page layout, Section 2 sales letter,
+   * text styles, media presentation overrides, and slot assignments to live public state.
+   */
+  app.post(
+    '/api/visual-editor/publish',
+    requireAdminAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!isSameOriginOrCustomHeader(req)) {
+        res.status(403).json({ error: 'Invalid request origin.' });
+        return;
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const copyCheck = validateLandingCopyPayload({
+        overrides: body.copyOverrides || {},
+        updatedAt: Date.now(),
+      });
+      const layoutCheck = validatePageLayoutPayload({
+        sections: body.pageSections || [],
+        updatedAt: Date.now(),
+      });
+      const section2Check = validateSection2SalesLetterDocument(
+        body.section2SalesLetter || createDefaultSection2SalesLetter()
+      );
+      const metaCheck = validateVisualEditorMeta({
+        textStyles: body.textStyles || {},
+        mediaSettings: body.mediaSettings || {},
+        updatedAt: Date.now(),
+      });
+
+      if (!copyCheck.valid || !layoutCheck.valid || !section2Check.valid || !metaCheck.valid) {
+        res.status(400).json({
+          error: [
+            ...copyCheck.errors,
+            ...layoutCheck.errors,
+            ...section2Check.errors,
+            ...metaCheck.errors,
+          ].join(' '),
+        });
+        return;
+      }
+
+      const now = Date.now();
+      currentLandingCopyPayload = {
+        overrides: copyCheck.sanitized.overrides,
+        updatedAt: now,
+      };
+      currentPageLayoutPayload = {
+        sections: layoutCheck.sanitized.sections,
+        updatedAt: now,
+      };
+      currentSection2SalesLetter = {
+        ...section2Check.sanitized,
+        isPublic: true,
+        updatedAt: now,
+      };
+      currentVisualEditorMeta = {
+        textStyles: metaCheck.sanitized.textStyles,
+        mediaSettings: metaCheck.sanitized.mediaSettings,
+        updatedAt: now,
+      };
+
+      const rawAssignments =
+        body.assignments && typeof body.assignments === 'object'
+          ? (body.assignments as Record<string, Record<string, unknown>>)
+          : null;
+      const rawDeletedSlotIds = Array.isArray(body.deletedSlotIds)
+        ? body.deletedSlotIds.filter(
+            (id): id is string => typeof id === 'string' && id.trim().length > 0
+          )
+        : [];
+
+      if (rawAssignments || rawDeletedSlotIds.length > 0) {
+        const nextAssignments = { ...cachedSectionAssignments.assignments };
+        for (const delId of rawDeletedSlotIds) {
+          const cleanId = delId.trim().slice(0, 128);
+          delete nextAssignments[cleanId];
+          deletedSectionSlotTimestamps[cleanId] = now;
+        }
+        if (rawAssignments) {
+          for (const [slotId, rec] of Object.entries(rawAssignments)) {
+            if (!rec || typeof rec !== 'object') continue;
+            const url = typeof rec.secureUrl === 'string' ? rec.secureUrl : '';
+            if (!url || rec.visible === false || rec.resourceType === 'none') {
+              delete nextAssignments[slotId];
+              deletedSectionSlotTimestamps[slotId] = now;
+              continue;
+            }
+            if (!url.startsWith('https://')) continue;
+            delete deletedSectionSlotTimestamps[slotId];
+            nextAssignments[slotId] = {
+              ...rec,
+              slotId,
+              _localPublishAt: now,
+            };
+          }
+        }
+        cachedSectionAssignments = {
+          assignments: nextAssignments,
+          fetchedAt: now,
+        };
+      }
+
+      currentVisualEditorDraft = null;
+
+      try {
+        fs.writeFileSync(
+          landingCopyOverridesPath,
+          JSON.stringify(currentLandingCopyPayload, null, 2),
+          'utf8'
+        );
+        fs.writeFileSync(
+          pageLayoutConfigPath,
+          JSON.stringify(currentPageLayoutPayload, null, 2),
+          'utf8'
+        );
+        fs.writeFileSync(
+          section2SalesLetterPath,
+          JSON.stringify(currentSection2SalesLetter, null, 2),
+          'utf8'
+        );
+        fs.writeFileSync(
+          visualEditorPublishedPath,
+          JSON.stringify(currentVisualEditorMeta, null, 2),
+          'utf8'
+        );
+        if (rawAssignments || rawDeletedSlotIds.length > 0) {
+          persistSectionAssignmentsCache();
+        }
+        if (fs.existsSync(visualEditorDraftPath)) {
+          fs.unlinkSync(visualEditorDraftPath);
+        }
+      } catch {
+        // ignore disk write errors on read-only systems
+      }
+
+      res.json({
+        published: true,
+        updatedAt: now,
+        landingCopy: currentLandingCopyPayload,
+        pageLayout: currentPageLayoutPayload,
+        section2SalesLetter: currentSection2SalesLetter,
+        visualEditorMeta: currentVisualEditorMeta,
+        assignments: cachedSectionAssignments.assignments,
+      });
+    }
+  );
+
+  /**
+   * GET /api/admin/media-library
+   * Admin-only endpoint listing Cloudinary assets from Firestore for the in-page Visual Editor picker.
+   */
+  app.get(
+    '/api/admin/media-library',
+    requireAdminAuth,
+    async (_req: AuthenticatedRequest, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const assets = await fetchPublicMediaAssetsRest();
+      res.json({ assets });
     }
   );
 

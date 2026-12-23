@@ -1,11 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Smartphone, Layers, FileText, Play } from 'lucide-react';
-import { SectionAssignmentRecord } from '../utils/mediaLibrary';
+import { useOptionalVisualEditor } from '../context/VisualEditorContext';
+import {
+  SectionAssignmentRecord,
+  resolveCroppedMediaFrame,
+} from '../utils/mediaLibrary';
 import {
   buildMediaCandidateUrls,
   buildPosterCandidateUrls,
   resolveMockupScreenAssignment,
 } from '../utils/mediaFallback';
+import { getFocalPositionStyle } from '../utils/visualEditor';
 import { resolveSlotPresentation } from '../utils/websiteMediaManager';
 
 export interface SmartphoneMockupProps {
@@ -58,6 +63,7 @@ const CANONICAL_SCREEN_SLOTS: ScreenSlot[] = [
 export const SmartphoneMockup: React.FC<SmartphoneMockupProps> = ({
   assignments = {},
 }) => {
+  const ve = useOptionalVisualEditor();
   const [failedSlots, setFailedSlots] = useState<Set<string>>(() => new Set());
   const [candidateIndex, setCandidateIndex] = useState(0);
 
@@ -154,9 +160,24 @@ export const SmartphoneMockup: React.FC<SmartphoneMockupProps> = ({
     }
   };
 
+  const activeMediaMeta = liveAssignment
+    ? ve?.activeMediaSettings[liveAssignment.slotId]
+    : undefined;
+  const frame = resolveCroppedMediaFrame({
+    url: liveAssignment?.secureUrl,
+    explicitAspectRatio: activeMediaMeta?.aspectRatio,
+    customAspect: activeMediaMeta?.customAspect,
+    fallbackAspectRatio: 'auto',
+    explicitObjectFit:
+      activeMediaMeta?.objectFit || liveAssignment?.objectFit,
+    fallbackObjectFit: 'contain',
+  });
+  const effectiveFocal = getFocalPositionStyle(
+    activeMediaMeta?.focalPosition || liveAssignment?.focalPosition || 'center'
+  );
   const presentation = resolveSlotPresentation(liveAssignment, {
-    focalPosition: 'center',
-    objectFit: 'contain',
+    focalPosition: activeMediaMeta?.focalPosition || 'center',
+    objectFit: frame.effectiveObjectFit,
     altText: liveAssignment?.assetTitle || activeSlot.slotTitle,
   });
 
@@ -252,15 +273,40 @@ export const SmartphoneMockup: React.FC<SmartphoneMockupProps> = ({
                     playsInline
                     preload="none"
                     onError={handleMediaError}
-                    className={`h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
+                    style={{
+                      objectFit: frame.effectiveObjectFit,
+                      objectPosition: effectiveFocal,
+                    }}
+                    className="h-full w-full"
                   />
+                ) : frame.cssAspectRatio ? (
+                  <div
+                    style={{ aspectRatio: frame.cssAspectRatio }}
+                    className="w-full overflow-hidden"
+                  >
+                    <img
+                      src={activeMediaUrl}
+                      alt={presentation.altText}
+                      referrerPolicy="no-referrer"
+                      onError={handleMediaError}
+                      style={{
+                        objectFit: frame.effectiveObjectFit,
+                        objectPosition: effectiveFocal,
+                      }}
+                      className="block w-full h-full"
+                    />
+                  </div>
                 ) : (
                   <img
                     src={activeMediaUrl}
                     alt={presentation.altText}
                     referrerPolicy="no-referrer"
                     onError={handleMediaError}
-                    className={`block w-full h-auto max-h-[540px] ${presentation.fitClass} ${presentation.focalClass}`}
+                    style={{
+                      objectFit: frame.effectiveObjectFit,
+                      objectPosition: effectiveFocal,
+                    }}
+                    className="block w-full h-auto max-h-[540px]"
                   />
                 )}
               </div>

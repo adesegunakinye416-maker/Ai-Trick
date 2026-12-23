@@ -30,7 +30,7 @@ test('WEBSITE_MEDIA_SECTIONS covers Hero, Problem, Solution, and Proof without i
   assert.ok(slotIds.includes('owner-brand-image'));
   assert.ok(slotIds.includes('owner-brand-image-2'));
   assert.ok(slotIds.includes('owner-highlight-image-1'));
-  assert.ok(slotIds.includes('owner-highlight-image-2'));
+  assert.ok(!slotIds.includes('owner-highlight-image-2'));
   assert.ok(slotIds.includes('introducing-archive-image-1'));
   assert.ok(slotIds.includes('introducing-archive-image-2'));
   assert.ok(slotIds.includes('resource-ai-video-tools'));

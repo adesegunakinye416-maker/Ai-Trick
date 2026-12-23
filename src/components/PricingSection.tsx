@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
+import { useOptionalVisualEditor } from '../context/VisualEditorContext';
+import { tokenizeEditorialEmphasis } from '../utils/editorialTypography';
 import { HeroOfferPresentation } from '../utils/heroOffer';
 import {
   resolveLandingCopy,
@@ -9,8 +11,10 @@ import {
   getBuiltInSectionStyling,
   type PageSectionConfig,
 } from '../utils/pageBuilder';
-import { EditorialHeadline } from './EditorialSalesText';
+import { InlineBlocksAnchor } from './DynamicBlocksRenderer';
+import { EditorialHeadline, EditorialInlineText } from './EditorialSalesText';
 import { PRICING_EDITORIAL_PRESET } from '../utils/editorialPresets';
+import { EditableRichText } from './visual-editor/EditableRichText';
 
 export interface PricingSectionProps {
   offer: HeroOfferPresentation;
@@ -99,12 +103,17 @@ const PricingRevealBlock: React.FC<RevealProps> = ({
 
 export const PricingSection: React.FC<PricingSectionProps> = React.memo(({
   offer,
+  deadlineMs = null,
+  serverClockOffsetMs = 0,
   onInitiateCheckout,
+  onOpenRecoveryModal,
   copy = DEFAULT_PRICING_COPY,
   sectionConfig,
   topBlocks,
   bottomBlocks,
 }) => {
+  const ve = useOptionalVisualEditor();
+  const isActivelyEditing = Boolean(ve?.isActivelyEditing);
   const { hidden, isPaletteCustom, paletteStyle, paddingClass } =
     getBuiltInSectionStyling(sectionConfig);
   const savingsPercent =
@@ -147,29 +156,52 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(({
               {offer.offerBadgeLabel}
             </p>
 
-            <EditorialHeadline
-              text={
-                offer.isRecoveryActive
-                  ? 'YOUR LAST CHANCE IS HERE!'
-                  : copy.headline
-              }
-              emphasisRules={
-                offer.isRecoveryActive
-                  ? [
-                      {
-                        phrase: 'LAST CHANCE',
-                        emphasis: 'underline-accent',
-                      },
-                    ]
-                  : PRICING_EDITORIAL_PRESET.headlineEmphasis
-              }
-              theme="dark"
-              scale="section"
-              align="center"
-            />
+            {offer.isRecoveryActive && !isActivelyEditing ? (
+              <EditorialHeadline
+                text="YOUR LAST CHANCE IS HERE!"
+                emphasisRules={[
+                  {
+                    phrase: 'LAST CHANCE',
+                    emphasis: 'underline-accent',
+                  },
+                ]}
+                theme="dark"
+                scale="section"
+                align="center"
+              />
+            ) : (
+              <EditableRichText
+                fieldKey="pricing_headline"
+                value={copy.headline}
+                as="h2"
+                label="Pricing Section Headline"
+                accentClassName="text-[#C8F542]"
+                className="font-extrabold tracking-[-0.02em] text-balance text-[26px] sm:text-4xl lg:text-[42px] leading-[1.12] text-[#F5F6F8] text-center mx-auto"
+                renderReadContent={(txt, defaultNode) => {
+                  if (/[*_={]/.test(txt) || ve?.activeTextStyles.pricing_headline) {
+                    return defaultNode;
+                  }
+                  return (
+                    <EditorialInlineText
+                      segments={tokenizeEditorialEmphasis(
+                        txt,
+                        PRICING_EDITORIAL_PRESET.headlineEmphasis
+                      )}
+                      theme="dark"
+                    />
+                  );
+                }}
+              />
+            )}
 
-            <p className="text-[16px] sm:text-lg text-[#C8D0E4] leading-[1.62] text-balance">
-              {copy.introLead}{' '}
+            <div className="text-[16px] sm:text-lg text-[#C8D0E4] leading-[1.62] text-balance">
+              <EditableRichText
+                fieldKey="pricing_intro_lead"
+                value={copy.introLead}
+                as="span"
+                label="Pricing Intro Lead Sentence"
+              />
+              {(isActivelyEditing || copy.introLead.trim().length > 0) && ' '}
               {offer.isPurchased ? (
                 <>
                   Your membership payment (
@@ -211,7 +243,7 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(({
                   .
                 </>
               )}
-            </p>
+            </div>
           </div>
         )}
 
@@ -238,9 +270,14 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(({
                     <p className="text-xs font-mono-num font-bold uppercase tracking-[0.18em] text-[#C8F542]">
                       {offer.offerBadgeLabel}
                     </p>
-                    <span className="text-xs text-[#A5A5A5]">
-                      {copy.cardTopTag}
-                    </span>
+                    <EditableRichText
+                      fieldKey="pricing_card_top_tag"
+                      value={copy.cardTopTag}
+                      as="span"
+                      label="Pricing Card Top Tag"
+                      multiline={false}
+                      className="text-xs text-[#A5A5A5]"
+                    />
                   </div>
 
                   {/* Dominant Price Lockup */}
@@ -271,62 +308,108 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(({
                         >
                           {offer.formattedFuturePrice}
                         </p>
-                        <p className="mt-1.5 text-xs text-[#A5A5A5]">
-                          {offer.regularPriceLine || copy.futurePriceLabel}
-                        </p>
+                        {offer.regularPriceLine && !isActivelyEditing ? (
+                          <p className="mt-1.5 text-xs text-[#A5A5A5]">
+                            {offer.regularPriceLine}
+                          </p>
+                        ) : (
+                          <EditableRichText
+                            fieldKey="pricing_card_future_label"
+                            value={copy.futurePriceLabel}
+                            as="p"
+                            label="Regular Price Label"
+                            multiline={false}
+                            className="mt-1.5 text-xs text-[#A5A5A5]"
+                          />
+                        )}
                       </div>
                     )}
                   </div>
 
                   {/* Savings / Status Notice */}
-                  <div className="mt-4 sm:mt-5">
-                    {offer.isPurchased ? (
-                      <p
-                        id="pricing-purchased-message"
-                        className="text-sm sm:text-base font-bold text-[#C8F542] leading-snug"
-                      >
-                        {offer.statusSubheadline ||
-                          'Your membership payment has been verified.'}
-                      </p>
-                    ) : offer.isRecoveryActive ? (
-                      <p
-                        id="pricing-recovery-message"
-                        className="text-sm sm:text-base font-bold text-[#C8F542] leading-snug"
-                      >
-                        YOUR LAST CHANCE IS HERE! Your one-time introductory offer is active again.
-                      </p>
-                    ) : !offer.isExpired && savingsCopy ? (
-                      <p
-                        id="pricing-savings-message"
-                        className="text-sm sm:text-base font-bold text-[#C8F542] leading-snug"
-                      >
-                        {savingsCopy}
-                      </p>
-                    ) : (
-                      <p
-                        id="pricing-expired-message"
-                        className="text-sm sm:text-base font-medium text-[#A5A5A5] leading-snug"
-                      >
-                        {offer.countdownExplanatoryCopy}
-                      </p>
-                    )}
-                  </div>
+                  {(offer.isPurchased ||
+                    offer.isRecoveryActive ||
+                    offer.isExpired ||
+                    isActivelyEditing ||
+                    Boolean(savingsCopy && savingsCopy.trim().length > 0)) && (
+                    <div className="mt-4 sm:mt-5">
+                      {offer.isPurchased && !isActivelyEditing ? (
+                        <p
+                          id="pricing-purchased-message"
+                          className="text-sm sm:text-base font-bold text-[#C8F542] leading-snug"
+                        >
+                          {offer.statusSubheadline ||
+                            'Your membership payment has been verified.'}
+                        </p>
+                      ) : offer.isRecoveryActive && !isActivelyEditing ? (
+                        <p
+                          id="pricing-recovery-message"
+                          className="text-sm sm:text-base font-bold text-[#C8F542] leading-snug"
+                        >
+                          YOUR LAST CHANCE IS HERE! Your one-time introductory offer is active again.
+                        </p>
+                      ) : isActivelyEditing ? (
+                        <EditableRichText
+                          fieldKey="pricing_card_savings_template"
+                          value={copy.savingsTemplate}
+                          as="p"
+                          label="Savings Notice Template (use {SAVINGS})"
+                          multiline={false}
+                          className="text-sm sm:text-base font-bold text-[#C8F542] leading-snug"
+                        />
+                      ) : !offer.isExpired && savingsCopy && savingsCopy.trim().length > 0 ? (
+                        <EditableRichText
+                          fieldKey="pricing_card_savings_template"
+                          value={savingsCopy}
+                          as="p"
+                          multiline={false}
+                          className="text-sm sm:text-base font-bold text-[#C8F542] leading-snug"
+                        />
+                      ) : offer.isExpired ? (
+                        <p
+                          id="pricing-expired-message"
+                          className="text-sm sm:text-base font-medium text-[#A5A5A5] leading-snug"
+                        >
+                          {offer.countdownExplanatoryCopy}
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
 
                   {/* 4 Key Membership Guarantees / Terms */}
-                  <ul className="mt-6 pt-6 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 sm:gap-y-3.5">
-                    {copy.highlights.map((item, idx) => (
-                      <li
-                        key={`${idx}-${item}`}
-                        className="flex items-start gap-2.5 text-sm text-white/90 leading-snug"
-                      >
-                        <Check
-                          className="w-4 h-4 text-[#C8F542] shrink-0 mt-0.5"
-                          aria-hidden="true"
-                        />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  {(() => {
+                    const visibleHighlights = copy.highlights
+                      .map((item, idx) => ({ item, idx }))
+                      .filter(
+                        ({ item }) =>
+                          isActivelyEditing || item.trim().length > 0
+                      );
+                    if (visibleHighlights.length === 0) return null;
+                    return (
+                      <ul className="mt-6 pt-6 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 sm:gap-y-3.5">
+                        {visibleHighlights.map(({ item, idx }) => (
+                          <li
+                            key={`highlight-${idx}`}
+                            className="flex items-start gap-2.5 text-sm text-white/90 leading-snug"
+                          >
+                            <Check
+                              className="w-4 h-4 text-[#C8F542] shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <EditableRichText
+                                fieldKey={`pricing_card_highlight_${idx + 1}`}
+                                value={item}
+                                as="span"
+                                label={`Guarantee Bullet ${idx + 1}`}
+                                multiline={false}
+                              />
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -352,6 +435,10 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(({
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={(e) => {
+                      if (isActivelyEditing) {
+                        e.preventDefault();
+                        return;
+                      }
                       if (onInitiateCheckout && !offer.isPurchased) {
                         e.preventDefault();
                         onInitiateCheckout('pricing-card');
@@ -365,8 +452,16 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(({
                   <p className="mt-3 text-center text-xs text-[#A5A5A5]">
                     <span className="tabular-nums font-semibold text-white">
                       {offer.formattedActivePrice}
-                    </span>{' '}
-                    {copy.belowCtaNote}
+                    </span>
+                    {(isActivelyEditing || copy.belowCtaNote.trim().length > 0) &&
+                      ' '}
+                    <EditableRichText
+                      fieldKey="pricing_card_below_cta_note"
+                      value={copy.belowCtaNote}
+                      as="span"
+                      label="Note Below Pricing CTA"
+                      multiline={false}
+                    />
                   </p>
                 </div>
               </div>
@@ -375,49 +470,118 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(({
         </div>
         )}
 
-        {/* 3. HOW TO JOIN (Unified 3-Step Payment & Access Sequence) */}
-        {!hidden.has('joinSteps') && (
-          <div
-            id="pricing-how-to-join"
-            className="scroll-mt-24 mt-14 sm:mt-20 pt-10 sm:pt-12 border-t border-white/10"
-          >
-            <PricingRevealBlock className="max-w-2xl">
-              <p className="text-xs font-mono-num font-semibold uppercase tracking-[0.18em] text-[#C8F542]">
-                {copy.stepsEyebrow}
-              </p>
-              <h3 className="mt-3 text-2xl sm:text-3xl font-extrabold tracking-[-0.02em] text-white leading-[1.18]">
-                {copy.stepsHeading}
-              </h3>
-            </PricingRevealBlock>
+        <InlineBlocksAnchor
+          section={sectionConfig}
+          afterElementId="pricing-after-card"
+          whatsAppUrl={offer.whatsAppUrl}
+          offer={offer}
+          deadlineMs={deadlineMs}
+          serverClockOffsetMs={serverClockOffsetMs}
+          onOpenRecoveryModal={onOpenRecoveryModal}
+        />
 
-            <PricingRevealBlock delayMs={60} className="mt-8">
-              <ol className="rounded-[20px] bg-[#16171D] border border-white/10 grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-white/10">
-                {copy.steps.map((step) => {
-                  const resolvedDescription = step.description.replace(
-                    /\{PRICE\}/g,
-                    offer.formattedActivePrice
-                  );
-                  return (
-                    <li
-                      key={step.id}
-                      className="p-6 sm:p-7 flex flex-col justify-start"
-                    >
-                      <span className="font-mono-num text-xs font-bold uppercase tracking-[0.18em] text-[#A5A5A5]">
-                        {step.stepLabel}
-                      </span>
-                      <h4 className="mt-3 text-lg font-extrabold text-white leading-snug">
-                        {step.title}
-                      </h4>
-                      <p className="mt-2 text-sm text-[#A5A5A5] leading-relaxed">
-                        {resolvedDescription}
-                      </p>
-                    </li>
-                  );
-                })}
-              </ol>
-            </PricingRevealBlock>
-          </div>
-        )}
+        {/* 3. HOW TO JOIN (Unified 3-Step Payment & Access Sequence) */}
+        {!hidden.has('joinSteps') && (() => {
+          const hasStepsHeader =
+            isActivelyEditing ||
+            copy.stepsEyebrow.trim().length > 0 ||
+            copy.stepsHeading.trim().length > 0;
+          const visibleSteps = copy.steps
+            .map((step, idx) => ({ step, idx }))
+            .filter(
+              ({ step }) =>
+                isActivelyEditing ||
+                step.stepLabel.trim().length > 0 ||
+                step.title.trim().length > 0 ||
+                step.description.trim().length > 0
+            );
+          return (
+            <div
+              id="pricing-how-to-join"
+              className="scroll-mt-24 mt-14 sm:mt-20 pt-10 sm:pt-12 border-t border-white/10"
+            >
+              {hasStepsHeader && (
+                <PricingRevealBlock className="max-w-2xl">
+                  <EditableRichText
+                    fieldKey="pricing_steps_eyebrow"
+                    value={copy.stepsEyebrow}
+                    as="p"
+                    label="How To Join Eyebrow"
+                    multiline={false}
+                    className="text-xs font-mono-num font-semibold uppercase tracking-[0.18em] text-[#C8F542]"
+                  />
+                  <EditableRichText
+                    fieldKey="pricing_steps_heading"
+                    value={copy.stepsHeading}
+                    as="h3"
+                    label="How To Join Heading"
+                    className="mt-3 text-2xl sm:text-3xl font-extrabold tracking-[-0.02em] text-white leading-[1.18]"
+                  />
+                </PricingRevealBlock>
+              )}
+
+              {visibleSteps.length > 0 && (
+                <PricingRevealBlock
+                  delayMs={60}
+                  className={hasStepsHeader ? 'mt-8' : ''}
+                >
+                  <ol className="rounded-[20px] bg-[#16171D] border border-white/10 grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-white/10">
+                    {visibleSteps.map(({ step, idx }) => {
+                      const resolvedDescription = step.description.replace(
+                        /\{PRICE\}/g,
+                        offer.formattedActivePrice
+                      );
+                      return (
+                        <li
+                          key={step.id}
+                          className="p-6 sm:p-7 flex flex-col justify-start"
+                        >
+                          <EditableRichText
+                            fieldKey={`pricing_step_${idx + 1}_label`}
+                            value={step.stepLabel}
+                            as="span"
+                            label={`Step ${idx + 1} Tag`}
+                            multiline={false}
+                            className="font-mono-num text-xs font-bold uppercase tracking-[0.18em] text-[#A5A5A5]"
+                          />
+                          <EditableRichText
+                            fieldKey={`pricing_step_${idx + 1}_title`}
+                            value={step.title}
+                            as="h4"
+                            label={`Step ${idx + 1} Title`}
+                            multiline={false}
+                            className="mt-3 text-lg font-extrabold text-white leading-snug"
+                          />
+                          <EditableRichText
+                            fieldKey={`pricing_step_${idx + 1}_description`}
+                            value={
+                              isActivelyEditing
+                                ? step.description
+                                : resolvedDescription
+                            }
+                            as="p"
+                            label={`Step ${idx + 1} Description (use {PRICE} for live price)`}
+                            className="mt-2 text-sm text-[#A5A5A5] leading-relaxed"
+                          />
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </PricingRevealBlock>
+              )}
+
+              <InlineBlocksAnchor
+                section={sectionConfig}
+                afterElementId="pricing-after-steps"
+                whatsAppUrl={offer.whatsAppUrl}
+                offer={offer}
+                deadlineMs={deadlineMs}
+                serverClockOffsetMs={serverClockOffsetMs}
+                onOpenRecoveryModal={onOpenRecoveryModal}
+              />
+            </div>
+          );
+        })()}
       </div>
       {bottomBlocks && (
         <div className="mx-auto max-w-6xl px-4 sm:px-8 lg:px-10 mt-10 sm:mt-12">
@@ -430,3 +594,4 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(({
 
 PricingSection.displayName = 'PricingSection';
 export default PricingSection;
+

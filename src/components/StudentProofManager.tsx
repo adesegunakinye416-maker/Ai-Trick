@@ -26,6 +26,7 @@ import {
   SectionSlotDefinition,
   getCloudinaryVideoPosterUrl,
   getOptimizedCloudinaryUrl,
+  parseCloudinaryCropFromUrl,
 } from '../utils/mediaLibrary';
 import { validateMediaUploadFile } from '../utils/websiteMediaManager';
 import { snapshotBrowserFile } from '../utils/cloudinaryUploadClient';
@@ -92,6 +93,7 @@ export interface StudentProofManagerProps {
     error?: string;
     createdSlotIds: string[];
   }>;
+  onJumpToOwnerHighlights?: () => void;
 }
 
 const SUBCATEGORY_PRESETS: Record<
@@ -418,25 +420,43 @@ const ProofItemRow: React.FC<ProofItemRowProps> = ({
       <div className="mt-4 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left: Live Media Visual + Upload / Library / Crop Controls */}
         <div className="lg:col-span-5 space-y-3">
-          <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-[#0C0E1B] border border-white/10 flex items-center justify-center">
-            {hasLiveMedia && thumbUrl ? (
-              isVideo && !assignment?.posterUrl ? (
-                <video
-                  src={assignment!.secureUrl}
-                  muted
-                  playsInline
-                  preload="metadata"
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <img
-                  src={thumbUrl}
-                  alt={assignment?.assetTitle || slotDef.slotLabel}
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover"
-                />
-              )
-            ) : (
+          {(() => {
+            const crop =
+              assignment?.secureUrl && !isVideo
+                ? parseCloudinaryCropFromUrl(assignment.secureUrl)
+                : null;
+            const isUncroppedImage = Boolean(hasLiveMedia && thumbUrl && !isVideo && !crop);
+            return (
+              <div
+                className={`relative w-full overflow-hidden rounded-xl bg-[#0C0E1B] border border-white/10 flex items-center justify-center ${
+                  crop || isUncroppedImage ? '' : 'aspect-[16/10]'
+                }`}
+                style={crop ? { aspectRatio: `${crop.width} / ${crop.height}` } : undefined}
+              >
+                {hasLiveMedia && thumbUrl ? (
+                  isVideo && !assignment?.posterUrl ? (
+                    <video
+                      src={assignment!.secureUrl}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <img
+                      src={thumbUrl}
+                      alt={assignment?.assetTitle || slotDef.slotLabel}
+                      referrerPolicy="no-referrer"
+                      className={
+                        crop
+                          ? 'h-full w-full object-cover'
+                          : isVideo
+                            ? 'h-full w-full object-cover'
+                            : 'w-full h-auto max-h-[340px] object-contain'
+                      }
+                    />
+                  )
+                ) : (
               <div className="p-4 text-center">
                 <ImageIcon
                   className="w-7 h-7 mx-auto text-[#9BA3B8]/70 mb-2"
@@ -464,7 +484,9 @@ const ProofItemRow: React.FC<ProofItemRowProps> = ({
                 )}
               </span>
             )}
-          </div>
+              </div>
+            );
+          })()}
 
           {uploading && (
             <div className="space-y-1">
@@ -653,6 +675,7 @@ export const StudentProofManager: React.FC<StudentProofManagerProps> = ({
   onClearSlot,
   onAddDynamicSlot,
   onUploadBatchToGroup,
+  onJumpToOwnerHighlights,
 }) => {
   const [activeTab, setActiveTab] = useState<ProofManagerTab>('creations');
   const [publishFilter, setPublishFilter] = useState<ProofPublishFilter>('all');
@@ -819,6 +842,21 @@ export const StudentProofManager: React.FC<StudentProofManagerProps> = ({
             </button>
           </div>
         </div>
+
+        {onJumpToOwnerHighlights && (
+          <div className="mt-4 rounded-xl border border-[#C8F542]/30 bg-[#101323] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <p className="text-xs text-[#9BA3B8]">
+              Looking for the image cards below <span className="text-[#F5F6F8] font-semibold">&ldquo;Over 3,000 students...&rdquo;</span>?
+            </p>
+            <button
+              type="button"
+              onClick={onJumpToOwnerHighlights}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#C8F542]/15 border border-[#C8F542]/45 px-3 py-1.5 text-xs font-bold text-[#C8F542] hover:bg-[#C8F542]/25 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+            >
+              Open Highlight Cards Editor
+            </button>
+          </div>
+        )}
 
         {batchStatus && (
           <p className="mt-3 text-xs font-mono-num text-[#C8F542]">

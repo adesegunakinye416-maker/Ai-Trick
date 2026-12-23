@@ -1,0 +1,41 @@
+{
+  "textStyles": {
+    "problem_intro_1": {
+      "align": "center"
+    },
+    "problem_owner_headline": {
+      "align": "center"
+    }
+  },
+  "mediaSettings": {
+    "inl_mxzcddia_6025": {
+      "aspectRatio": "16:9",
+      "objectFit": "contain",
+      "maxWidth": "full",
+      "autoPlay": true,
+      "muted": true,
+      "loop": true,
+      "controls": true,
+      "hidden": false,
+      "inlineMediaUrl": "https://res.cloudinary.com/militotech/image/upload/c_crop,x_0,y_0,w_612,h_612/v1797982536/weekly_ai_tools/merv4nnpu8dpe1ag951y.jpg",
+      "inlinePublicId": "weekly_ai_tools/merv4nnpu8dpe1ag951y",
+      "inlineResourceType": "image",
+      "inlineTitle": "1003515547"
+    },
+    "inl_mxzcg919_7ko9": {
+      "aspectRatio": "16:9",
+      "objectFit": "contain",
+      "maxWidth": "full",
+      "autoPlay": true,
+      "muted": true,
+      "loop": true,
+      "controls": true,
+      "hidden": false,
+      "inlineMediaUrl": "https://res.cloudinary.com/militotech/image/upload/c_crop,x_42,y_1090,w_669,h_510/v1797892695/weekly_ai_tools/ugl4s58fpl5ea5evmgsw.jpg",
+      "inlinePublicId": "weekly_ai_tools/ugl4s58fpl5ea5evmgsw",
+      "inlineResourceType": "image",
+      "inlineTitle": "1003496285"
+    }
+  },
+  "updatedAt": 1798013671997
+}

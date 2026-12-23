@@ -39,6 +39,7 @@ import {
   getCloudinaryVideoPosterUrl,
   getDedicatedNavTabForSection,
   getOptimizedCloudinaryUrl,
+  parseCloudinaryCropFromUrl,
 } from '../utils/mediaLibrary';
 import {
   BUILTIN_SECTION_ELEMENT_DEFS,
@@ -213,28 +214,45 @@ const MediaSlotEditorCard: React.FC<MediaSlotEditorCardProps> = ({
       </div>
 
       {/* Thumbnail / Video Preview */}
-      <div className="relative h-36 w-full overflow-hidden rounded-lg bg-[#161A2E] border border-[#F5F6F8]/10 flex items-center justify-center">
-        {hasMedia && thumbUrl ? (
-          <img
-            src={thumbUrl}
-            alt={currentSlot.title || label}
-            referrerPolicy="no-referrer"
-            className={`h-full w-full ${
-              currentSlot.objectFit === 'contain' ? 'object-contain' : 'object-cover'
+      {(() => {
+        const crop =
+          hasMedia && thumbUrl && !isVideo && currentSlot.secureUrl
+            ? parseCloudinaryCropFromUrl(currentSlot.secureUrl)
+            : null;
+        return (
+          <div
+            style={crop ? { aspectRatio: `${crop.width} / ${crop.height}` } : undefined}
+            className={`relative w-full overflow-hidden rounded-lg bg-[#161A2E] border border-[#F5F6F8]/10 flex items-center justify-center ${
+              hasMedia && thumbUrl && !isVideo
+                ? crop
+                  ? 'max-h-60'
+                  : 'min-h-[120px] max-h-60'
+                : 'h-36'
             }`}
-          />
-        ) : hasMedia && isVideo ? (
-          <video
-            src={getOptimizedCloudinaryUrl(currentSlot.secureUrl, {
-              width: 480,
-              resourceType: 'video',
-            })}
-            muted
-            playsInline
-            preload="metadata"
-            className="h-full w-full object-cover"
-          />
-        ) : (
+          >
+            {hasMedia && thumbUrl ? (
+              <img
+                src={thumbUrl}
+                alt={currentSlot.title || label}
+                referrerPolicy="no-referrer"
+                className={
+                  crop
+                    ? 'h-full w-full object-cover'
+                    : 'w-full h-auto max-h-60 object-contain'
+                }
+              />
+            ) : hasMedia && isVideo ? (
+              <video
+                src={getOptimizedCloudinaryUrl(currentSlot.secureUrl, {
+                  width: 480,
+                  resourceType: 'video',
+                })}
+                muted
+                playsInline
+                preload="metadata"
+                className="h-full w-full object-cover"
+              />
+            ) : (
           <div className="text-center px-3">
             <ImageIcon
               className="w-6 h-6 mx-auto text-[#9BA3B8]/60 mb-1"
@@ -257,7 +275,9 @@ const MediaSlotEditorCard: React.FC<MediaSlotEditorCardProps> = ({
             </span>
           </div>
         )}
-      </div>
+          </div>
+        );
+      })()}
 
       {/* Action Buttons */}
       <div className="flex flex-wrap gap-1.5">
@@ -1016,12 +1036,17 @@ export const PageBuilderAdminPanel: React.FC<PageBuilderAdminPanelProps> = ({
                           <span className="uppercase">
                             {sec.kind === 'custom' ? 'Custom' : 'Built-In'}
                           </span>
-                          {sec.blocks.length > 0 && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span>+{sec.blocks.length} blocks</span>
-                            </>
-                          )}
+                          {(() => {
+                            const visibleBlkCount = sec.blocks.filter(
+                              (b) => b.afterElementId !== 's3-editorial'
+                            ).length;
+                            return visibleBlkCount > 0 ? (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>+{visibleBlkCount} blocks</span>
+                              </>
+                            ) : null;
+                          })()}
                           {sec.hiddenElements.length > 0 && (
                             <>
                               <span aria-hidden="true">·</span>
@@ -1441,18 +1466,25 @@ export const PageBuilderAdminPanel: React.FC<PageBuilderAdminPanelProps> = ({
               </div>
 
               {/* Existing Blocks Stack */}
-              {selectedSection.blocks.length === 0 ? (
-                <div className="rounded-xl bg-[#101323]/60 border border-dashed border-[#F5F6F8]/15 p-6 text-center">
-                  <p className="text-xs font-semibold text-[#F5F6F8]">
-                    No custom blocks added to this section yet.
-                  </p>
-                  <p className="mt-1 text-[11px] text-[#9BA3B8]">
-                    Click any element button above to add a write-up, single image/video, paired 2-up mobile images, button, or countdown timer.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {selectedSection.blocks.map((block, bIdx) => {
+              {(() => {
+                const visiblePageBlocks = selectedSection.blocks.filter(
+                  (b) => b.afterElementId !== 's3-editorial'
+                );
+                if (visiblePageBlocks.length === 0) {
+                  return (
+                    <div className="rounded-xl bg-[#101323]/60 border border-dashed border-[#F5F6F8]/15 p-6 text-center">
+                      <p className="text-xs font-semibold text-[#F5F6F8]">
+                        No custom blocks added to this section yet.
+                      </p>
+                      <p className="mt-1 text-[11px] text-[#9BA3B8]">
+                        Click any element button above to add a write-up, single image/video, paired 2-up mobile images, button, or countdown timer.
+                      </p>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="space-y-3">
+                    {visiblePageBlocks.map((block, bIdx) => {
                     const isBlockDropTarget = dragOverBlockId === block.id;
                     return (
                       <div
@@ -1543,7 +1575,7 @@ export const PageBuilderAdminPanel: React.FC<PageBuilderAdminPanelProps> = ({
                             <button
                               type="button"
                               onClick={() => moveBlockStep(block.id, 'down')}
-                              disabled={bIdx === selectedSection.blocks.length - 1}
+                              disabled={bIdx === visiblePageBlocks.length - 1}
                               aria-label="Move element down"
                               className="rounded-md border border-[#F5F6F8]/12 p-1 text-[#9BA3B8] hover:text-[#F5F6F8] disabled:opacity-30 cursor-pointer"
                             >
@@ -2125,7 +2157,8 @@ export const PageBuilderAdminPanel: React.FC<PageBuilderAdminPanelProps> = ({
                     );
                   })}
                 </div>
-              )}
+                  );
+                })()}
             </div>
           </section>
         )}

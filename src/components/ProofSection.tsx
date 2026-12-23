@@ -16,6 +16,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { useOptionalVisualEditor } from '../context/VisualEditorContext';
 import {
   PROOF_AREAS,
   ProofCreationCategoryKey,
@@ -25,6 +26,7 @@ import {
   getOptimizedCloudinaryUrl,
   getCloudinaryResponsiveImageAttrs,
   getCloudinaryVideoPosterUrl,
+  resolveCroppedMediaFrame,
 } from '../utils/mediaLibrary';
 import { resolveSlotPresentation } from '../utils/websiteMediaManager';
 import { buildDualMarqueeRows } from '../utils/creationMarquee';
@@ -32,6 +34,7 @@ import {
   resolveLandingCopy,
   type ResolvedLandingCopy,
 } from '../utils/landingCopy';
+import { getFocalPositionStyle } from '../utils/visualEditor';
 import { ViewportVideo, useMediaQuery } from './ViewportVideo';
 
 export interface ProofSectionProps {
@@ -248,13 +251,15 @@ const FeedbackScreenshotCard: React.FC<FeedbackCardProps> = ({
   featured = false,
   onOpenLightbox,
 }) => {
+  const ve = useOptionalVisualEditor();
+  const mediaMeta = ve?.activeMediaSettings[slotId];
   const [mediaLoadError, setMediaLoadError] = useState(false);
 
   useEffect(() => {
     setMediaLoadError(false);
   }, [assignment?.secureUrl, assignment?.resourceType]);
 
-  const live = hasActiveMedia(assignment) && !mediaLoadError;
+  const live = !mediaMeta?.hidden && hasActiveMedia(assignment) && !mediaLoadError;
 
   if (live && assignment) {
     const isVideo = assignment.resourceType === 'video';
@@ -283,11 +288,22 @@ const FeedbackScreenshotCard: React.FC<FeedbackCardProps> = ({
     const displayBadge =
       (badgeLabel || '').trim() ||
       (featured ? 'Featured Capture' : 'Member Feedback');
+    const frame = resolveCroppedMediaFrame({
+      url: assignment.secureUrl,
+      explicitAspectRatio: mediaMeta?.aspectRatio,
+      customAspect: mediaMeta?.customAspect,
+      fallbackAspectRatio: 'auto',
+      explicitObjectFit: mediaMeta?.objectFit || assignment.objectFit,
+      fallbackObjectFit: 'contain',
+    });
     const presentation = resolveSlotPresentation(assignment, {
-      focalPosition: 'center',
-      objectFit: 'contain',
+      focalPosition: mediaMeta?.focalPosition || 'center',
+      objectFit: frame.effectiveObjectFit,
       altText: displayTitle,
     });
+    const effectiveFocal = getFocalPositionStyle(
+      mediaMeta?.focalPosition || assignment.focalPosition || 'center'
+    );
 
     if (optimizedUrl) {
       return (
@@ -296,7 +312,14 @@ const FeedbackScreenshotCard: React.FC<FeedbackCardProps> = ({
           data-media-state="live-cloudinary"
           className="break-inside-avoid mb-5 sm:mb-6 group overflow-hidden rounded-[22px] bg-white border border-[#151515]/10 shadow-[0_1px_2px_rgba(21,21,21,0.04),0_14px_34px_rgba(21,21,21,0.06)] hover:border-[#151515]/25 transition-all duration-300 flex flex-col p-2 sm:p-2.5"
         >
-          <div className="relative w-full overflow-hidden rounded-[16px] bg-[#101114]">
+          <div
+            style={
+              frame.cssAspectRatio
+                ? { aspectRatio: frame.cssAspectRatio }
+                : undefined
+            }
+            className="relative w-full overflow-hidden rounded-[16px] bg-[#101114]"
+          >
             {isVideo ? (
               <video
                 src={optimizedUrl}
@@ -305,7 +328,13 @@ const FeedbackScreenshotCard: React.FC<FeedbackCardProps> = ({
                 playsInline
                 preload="none"
                 onError={() => setMediaLoadError(true)}
-                className="block w-full h-auto"
+                className={
+                  frame.cssAspectRatio ? 'block w-full h-full' : 'block w-full h-auto'
+                }
+                style={{
+                  objectFit: frame.effectiveObjectFit,
+                  objectPosition: effectiveFocal,
+                }}
               />
             ) : (
               <img
@@ -317,7 +346,13 @@ const FeedbackScreenshotCard: React.FC<FeedbackCardProps> = ({
                 loading="lazy"
                 decoding="async"
                 onError={() => setMediaLoadError(true)}
-                className="block w-full h-auto object-contain"
+                style={{
+                  objectFit: frame.effectiveObjectFit,
+                  objectPosition: effectiveFocal,
+                }}
+                className={
+                  frame.cssAspectRatio ? 'block w-full h-full' : 'block w-full h-auto'
+                }
               />
             )}
           </div>
@@ -428,16 +463,22 @@ const CreationShowcaseCard: React.FC<CreationShowcaseCardProps> = ({
   suspendPlayback = false,
   onOpenLightbox,
 }) => {
+  const ve = useOptionalVisualEditor();
+  const mediaMeta = ve?.activeMediaSettings[slotId];
   const [mediaLoadError, setMediaLoadError] = useState(false);
+  const [naturalAspectRatio, setNaturalAspectRatio] = useState<string | undefined>(
+    undefined
+  );
   const [isMuted, setIsMuted] = useState(true);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
     setMediaLoadError(false);
+    setNaturalAspectRatio(undefined);
     setIsMuted(true);
   }, [assignment?.secureUrl, assignment?.resourceType]);
 
-  const live = hasActiveMedia(assignment) && !mediaLoadError;
+  const live = !mediaMeta?.hidden && hasActiveMedia(assignment) && !mediaLoadError;
   const isVideo = Boolean(live && assignment?.resourceType === 'video');
   const optimizedUrl =
     live && assignment
@@ -470,11 +511,24 @@ const CreationShowcaseCard: React.FC<CreationShowcaseCardProps> = ({
     ? title
     : resolveCleanDisplayTitle(live ? assignment?.assetTitle : undefined, title);
   const hasLiveVisual = Boolean(live && optimizedUrl);
+  const frame = resolveCroppedMediaFrame({
+    url: assignment?.secureUrl,
+    explicitAspectRatio: mediaMeta?.aspectRatio,
+    customAspect: mediaMeta?.customAspect,
+    fallbackAspectRatio: isVideo ? '16:9' : 'auto',
+    explicitObjectFit: mediaMeta?.objectFit || assignment?.objectFit,
+    fallbackObjectFit: 'cover',
+  });
   const presentation = resolveSlotPresentation(assignment, {
-    focalPosition: 'center',
-    objectFit: 'cover',
+    focalPosition: mediaMeta?.focalPosition || 'center',
+    objectFit: frame.effectiveObjectFit,
     altText: displayTitle,
   });
+  const effectiveFocal = getFocalPositionStyle(
+    mediaMeta?.focalPosition || assignment?.focalPosition || 'center'
+  );
+  const resolvedImageRatio =
+    hasLiveVisual && !isVideo ? frame.cssAspectRatio || naturalAspectRatio : undefined;
 
   const handleToggleMute = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
@@ -493,7 +547,18 @@ const CreationShowcaseCard: React.FC<CreationShowcaseCardProps> = ({
       data-slot-id={slotId}
       data-media-state={hasLiveVisual ? 'live-cloudinary' : 'awaiting-upload'}
       data-has-background-media={hasLiveVisual ? 'true' : 'false'}
-      className={`group relative overflow-hidden rounded-2xl aspect-[16/10] sm:aspect-[16/9] flex flex-col justify-between select-none transition-transform duration-300 ${
+      style={
+        hasLiveVisual && isVideo && frame.cssAspectRatio
+          ? { aspectRatio: frame.cssAspectRatio }
+          : resolvedImageRatio
+            ? { aspectRatio: resolvedImageRatio }
+            : undefined
+      }
+      className={`group relative overflow-hidden rounded-2xl ${
+        hasLiveVisual && (!isVideo || frame.cssAspectRatio)
+          ? ''
+          : 'aspect-[16/10] sm:aspect-[16/9]'
+      } flex flex-col justify-between select-none transition-transform duration-300 ${
         hasLiveVisual
           ? 'bg-[#121622]'
           : 'bg-[#F7F7F4] border border-[#151515]/10'
@@ -523,13 +588,26 @@ const CreationShowcaseCard: React.FC<CreationShowcaseCardProps> = ({
             srcSet={responsiveImage?.srcSet}
             sizes={responsiveImage?.sizes}
             alt={presentation.altText}
-            width={800}
-            height={450}
             referrerPolicy="no-referrer"
             loading="lazy"
             decoding="async"
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                setNaturalAspectRatio(`${img.naturalWidth} / ${img.naturalHeight}`);
+              }
+            }}
             onError={() => setMediaLoadError(true)}
-            className="absolute inset-0 h-full w-full object-contain object-center"
+            style={{
+              objectFit:
+                !frame.cssAspectRatio && naturalAspectRatio
+                  ? 'cover'
+                  : frame.effectiveObjectFit,
+              objectPosition: effectiveFocal,
+            }}
+            className={
+              resolvedImageRatio ? 'absolute inset-0 h-full w-full' : 'block w-full h-auto'
+            }
           />
         )
       ) : (
@@ -655,13 +733,15 @@ const TelegramDeviceFrame: React.FC<TelegramDeviceFrameProps> = ({
   elevated = false,
   onOpenLightbox,
 }) => {
+  const ve = useOptionalVisualEditor();
+  const mediaMeta = ve?.activeMediaSettings[slotId];
   const [mediaLoadError, setMediaLoadError] = useState(false);
 
   useEffect(() => {
     setMediaLoadError(false);
   }, [assignment?.secureUrl, assignment?.resourceType]);
 
-  const live = hasActiveMedia(assignment) && !mediaLoadError;
+  const live = !mediaMeta?.hidden && hasActiveMedia(assignment) && !mediaLoadError;
 
   const isVideo = Boolean(live && assignment?.resourceType === 'video');
   const optimizedUrl = live && assignment
@@ -692,11 +772,22 @@ const TelegramDeviceFrame: React.FC<TelegramDeviceFrameProps> = ({
     title
   );
   const shortSlotLabel = slotId.replace(/^proof-telegram-/, '');
+  const frame = resolveCroppedMediaFrame({
+    url: assignment?.secureUrl,
+    explicitAspectRatio: mediaMeta?.aspectRatio,
+    customAspect: mediaMeta?.customAspect,
+    fallbackAspectRatio: isVideo ? '9:16' : 'auto',
+    explicitObjectFit: mediaMeta?.objectFit || assignment?.objectFit,
+    fallbackObjectFit: isVideo ? 'cover' : 'contain',
+  });
   const presentation = resolveSlotPresentation(assignment, {
-    focalPosition: 'top',
-    objectFit: 'cover',
+    focalPosition: mediaMeta?.focalPosition || 'top',
+    objectFit: frame.effectiveObjectFit,
     altText: displayTitle,
   });
+  const effectiveFocal = getFocalPositionStyle(
+    mediaMeta?.focalPosition || assignment?.focalPosition || 'top'
+  );
 
   return (
     <figure
@@ -718,7 +809,22 @@ const TelegramDeviceFrame: React.FC<TelegramDeviceFrameProps> = ({
         </div>
 
         {/* Screen viewport */}
-        <div className="relative w-full aspect-[9/15] overflow-hidden rounded-[26px] bg-[#F7F7F3] border border-white/10">
+        <div
+          style={
+            live && frame.cssAspectRatio
+              ? { aspectRatio: frame.cssAspectRatio }
+              : undefined
+          }
+          className={`relative w-full overflow-hidden rounded-[26px] border border-white/10 ${
+            live && !isVideo
+              ? frame.cssAspectRatio
+                ? 'bg-[#101323]'
+                : 'bg-[#101323] flex items-center justify-center'
+              : live && isVideo && frame.cssAspectRatio
+                ? 'bg-[#101323]'
+                : 'aspect-[9/15] bg-[#F7F7F3]'
+          }`}
+        >
           {live && optimizedUrl ? (
             isVideo ? (
               <video
@@ -728,7 +834,11 @@ const TelegramDeviceFrame: React.FC<TelegramDeviceFrameProps> = ({
                 playsInline
                 preload="none"
                 onError={() => setMediaLoadError(true)}
-                className={`block h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
+                style={{
+                  objectFit: frame.effectiveObjectFit,
+                  objectPosition: effectiveFocal,
+                }}
+                className="block h-full w-full"
               />
             ) : (
               <img
@@ -742,7 +852,13 @@ const TelegramDeviceFrame: React.FC<TelegramDeviceFrameProps> = ({
                 loading="lazy"
                 decoding="async"
                 onError={() => setMediaLoadError(true)}
-                className="block w-full h-auto max-h-[540px] object-contain"
+                style={{
+                  objectFit: frame.effectiveObjectFit,
+                  objectPosition: effectiveFocal,
+                }}
+                className={
+                  frame.cssAspectRatio ? 'block h-full w-full' : 'block w-full h-auto'
+                }
               />
             )
           ) : (
@@ -1044,12 +1160,12 @@ export const ProofSection: React.FC<ProofSectionProps> = React.memo(({
                 }
                 className="ai-marquee-row overflow-hidden motion-reduce:overflow-x-auto"
               >
-                <div className="ai-marquee-track-right flex w-max items-stretch">
+                <div className="ai-marquee-track-right flex w-max items-center">
                   {[0, 1].map((copyIndex) => (
                     <div
                       key={`top-copy-${copyIndex}`}
                       aria-hidden={copyIndex === 1 ? true : undefined}
-                      className="flex shrink-0 items-stretch"
+                      className="flex shrink-0 items-center"
                     >
                       {topCreationRow.map((item, idx) => (
                         <CreationShowcaseCard
@@ -1090,12 +1206,12 @@ export const ProofSection: React.FC<ProofSectionProps> = React.memo(({
                 }
                 className="ai-marquee-row overflow-hidden motion-reduce:overflow-x-auto"
               >
-                <div className="ai-marquee-track-left flex w-max items-stretch">
+                <div className="ai-marquee-track-left flex w-max items-center">
                   {[0, 1].map((copyIndex) => (
                     <div
                       key={`bottom-copy-${copyIndex}`}
                       aria-hidden={copyIndex === 1 ? true : undefined}
-                      className="flex shrink-0 items-stretch"
+                      className="flex shrink-0 items-center"
                     >
                       {bottomCreationRow.map((item, idx) => (
                         <CreationShowcaseCard

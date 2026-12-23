@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Layers, Play, FileText, Image as ImageIcon, Volume2, VolumeX } from 'lucide-react';
+import { Layers, Play, FileText, Image as ImageIcon, Pencil, Eye, Volume2, VolumeX } from 'lucide-react';
+import { useOptionalVisualEditor } from '../context/VisualEditorContext';
 import {
   SectionAssignmentRecord,
   getCloudinaryResponsiveImageAttrs,
+  resolveCroppedMediaFrame,
 } from '../utils/mediaLibrary';
 import {
   buildMediaCandidateUrls,
   buildPosterCandidateUrls,
 } from '../utils/mediaFallback';
+import { getFocalPositionStyle } from '../utils/visualEditor';
 import { resolveSlotPresentation } from '../utils/websiteMediaManager';
 import { ViewportVideo } from './ViewportVideo';
 import heroFallbackDesktop from '../assets/images/ai_video_world_1080.webp';
@@ -52,6 +55,10 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
   onMediaFailed,
   className = '',
 }) => {
+  const ve = useOptionalVisualEditor();
+  const mediaMeta = slotId ? ve?.activeMediaSettings[slotId] : undefined;
+  const isActivelyEditing = Boolean(ve?.isActivelyEditing && slotId);
+
   const [candidateIndex, setCandidateIndex] = useState(0);
   const [posterIndex, setPosterIndex] = useState(0);
   const [mediaLoadError, setMediaLoadError] = useState(false);
@@ -75,7 +82,7 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
     setCandidateIndex(0);
     setPosterIndex(0);
     setMediaLoadError(false);
-  }, [assignment?.secureUrl, assignment?.resourceType, posterAssignment?.secureUrl]);
+  }, [assignment?.secureUrl, assignment?.resourceType, posterAssignment?.secureUrl, mediaMeta?.posterUrl]);
 
   useEffect(() => {
     if (!allowSoundOnEntry || typeof window === 'undefined') return;
@@ -96,16 +103,23 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
   }, [allowSoundOnEntry]);
 
   const aspectClasses: Record<
-    NonNullable<MediaContainerProps['aspectRatio']>,
+    NonNullable<MediaContainerProps['aspectRatio']> | 'auto',
     string
   > = {
-    '16:9': edgeToEdgeMobile
-      ? 'aspect-video'
-      : 'min-h-[220px] sm:aspect-video',
-    '4:3': 'min-h-[220px] sm:aspect-[4/3]',
-    '1:1': 'min-h-[240px] sm:aspect-square',
-    '9:16': 'min-h-[320px] sm:aspect-[9/16]',
+    auto: '',
+    '16:9': 'aspect-video',
+    '4:3': 'aspect-[4/3]',
+    '1:1': 'aspect-square',
+    '9:16': 'aspect-[9/16]',
   };
+
+  const effectiveAspect = mediaMeta?.aspectRatio || aspectRatio;
+  const maxWidthClass =
+    mediaMeta?.maxWidth === 'medium'
+      ? 'max-w-2xl mx-auto'
+      : mediaMeta?.maxWidth === 'large'
+        ? 'max-w-4xl mx-auto'
+        : '';
 
   const isVideoAssignment = assignment?.resourceType === 'video';
   const mediaCandidates = useMemo(
@@ -129,6 +143,10 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
     [assignment, posterAssignment, isHeroPriority]
   );
 
+  const isSlotHidden = Boolean(
+    mediaMeta?.hidden || (assignment && assignment.visible === false)
+  );
+
   const hasLiveMedia =
     Boolean(
       assignment &&
@@ -138,7 +156,7 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
     ) && !mediaLoadError;
 
   const activeMediaUrl = mediaCandidates[candidateIndex];
-  const activePosterUrl = posterCandidates[posterIndex];
+  const activePosterUrl = mediaMeta?.posterUrl || posterCandidates[posterIndex];
   const isHeroFallbackVisual =
     slotId === 'hero-primary-video' &&
     assignment?.visible !== false &&
@@ -155,6 +173,41 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
     }
   };
 
+  const handleOpenMediaEditor = (e: React.MouseEvent) => {
+    if (!isActivelyEditing || !ve || !slotId) return;
+    if ((e.target as HTMLElement).closest('[data-preserve-overlay="true"]')) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    ve.openMediaInspector({
+      kind: 'assignment',
+      slotId,
+      title: assignment?.assetTitle || label,
+      expectedType: mediaType === 'video' ? 'video' : 'any',
+      defaultAspect: aspectRatio,
+    });
+  };
+
+  if (isSlotHidden) {
+    if (!isActivelyEditing) {
+      return null;
+    }
+    return (
+      <div
+        data-slot-id={slotId}
+        onClick={handleOpenMediaEditor}
+        className="rounded-xl border border-dashed border-[#C8F542]/50 bg-[#101323]/75 px-4 py-3 text-xs text-[#9BA3B8] flex items-center justify-between gap-3 cursor-pointer hover:border-[#C8F542]"
+      >
+        <span>Hidden visual: {label}</span>
+        <span className="inline-flex items-center gap-1 font-bold text-[#C8F542]">
+          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Click to Restore</span>
+        </span>
+      </div>
+    );
+  }
+
   if ((hasLiveMedia && assignment && activeMediaUrl) || isHeroFallbackVisual) {
     const isVideo = Boolean(hasLiveMedia && assignment && isVideoAssignment);
     const responsiveImage =
@@ -170,18 +223,31 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
         posterAssignment.secureUrl
     );
     const responsivePoster =
-      hasCustomPoster && posterAssignment && posterIndex === 0
+      !mediaMeta?.posterUrl && hasCustomPoster && posterAssignment && posterIndex === 0
         ? getCloudinaryResponsiveImageAttrs(posterAssignment.secureUrl, {
             widths: [480, 768, 1080],
             sizes: '(max-width: 640px) 100vw, (max-width: 1024px) 92vw, 960px',
           })
         : null;
 
+    const frame = resolveCroppedMediaFrame({
+      url: assignment?.secureUrl,
+      explicitAspectRatio: mediaMeta?.aspectRatio,
+      customAspect: mediaMeta?.customAspect,
+      fallbackAspectRatio: aspectRatio,
+      explicitObjectFit: mediaMeta?.objectFit || assignment?.objectFit,
+      fallbackObjectFit: isVideo || isHeroFallbackVisual ? 'cover' : 'contain',
+    });
+
     const presentation = resolveSlotPresentation(assignment, {
-      focalPosition: 'center',
-      objectFit: isVideo || isHeroFallbackVisual ? 'cover' : 'contain',
+      focalPosition: mediaMeta?.focalPosition || 'center',
+      objectFit: frame.effectiveObjectFit,
       altText: label,
     });
+    const effectiveFit = frame.effectiveObjectFit;
+    const effectiveFocal =
+      mediaMeta?.focalPosition || assignment?.focalPosition || 'center';
+
     const frameShapeClass = blendEdges
       ? 'rounded-none border-0'
       : edgeToEdgeMobile
@@ -193,6 +259,14 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
       ? 'bg-[#E9ECF2] border-[#101323]/15'
       : 'bg-[#0C0E1B] border-[#F5F6F8]/15';
 
+    const useImageCustomRatio = !isVideo && !isHeroFallbackVisual && frame.hasCustomFrameRatio;
+    const containerAspectClass =
+      isVideo || isHeroFallbackVisual
+        ? aspectClasses[effectiveAspect]
+        : frame.effectiveAspectRatio !== 'auto'
+          ? aspectClasses[frame.effectiveAspectRatio]
+          : '';
+
     return (
       <div
         data-slot-id={slotId}
@@ -200,10 +274,29 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
           isHeroFallbackVisual ? 'hero-fallback-visual' : 'live-cloudinary'
         }
         data-blend-edges={blendEdges ? 'true' : 'false'}
-        className={`relative w-full overflow-hidden ${frameShapeClass} ${surfaceClass} ${
-          isVideo || isHeroFallbackVisual ? aspectClasses[aspectRatio] : ''
+        onClick={handleOpenMediaEditor}
+        style={
+          useImageCustomRatio && frame.cssAspectRatio
+            ? { aspectRatio: frame.cssAspectRatio }
+            : undefined
+        }
+        className={`relative w-full overflow-hidden ${frameShapeClass} ${surfaceClass} ${containerAspectClass} ${maxWidthClass} ${
+          isActivelyEditing
+            ? 'group cursor-pointer ring-1 ring-[#C8F542]/45 hover:ring-2 hover:ring-[#C8F542]'
+            : ''
         } ${className}`}
       >
+        {isActivelyEditing && (
+          <button
+            type="button"
+            onClick={handleOpenMediaEditor}
+            className="absolute top-2.5 left-2.5 z-30 inline-flex items-center gap-1.5 rounded-lg border border-[#C8F542] bg-[#101323]/92 px-2.5 py-1 text-[11px] font-bold text-[#C8F542] shadow-lg hover:bg-[#161A2E] cursor-pointer"
+          >
+            <Pencil className="h-3 w-3" aria-hidden="true" />
+            <span>Edit Media</span>
+          </button>
+        )}
+
         <div
           className={`relative h-full w-full ${
             blendEdges ? 'hero-video-blend-mask' : ''
@@ -229,7 +322,11 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
                   setPosterIndex((idx) => idx + 1);
                 }
               }}
-              className={`block h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
+              style={{
+                objectFit: effectiveFit,
+                objectPosition: getFocalPositionStyle(effectiveFocal),
+              }}
+              className="block h-full w-full"
             />
           ) : isVideo ? (
             <ViewportVideo
@@ -240,23 +337,34 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
               posterSrcSet={responsivePoster?.srcSet}
               posterSizes={responsivePoster?.sizes}
               alt={presentation.altText}
-              controls={!blendEdges}
-              autoPlay={allowSoundOnEntry || autoPlayMuted}
+              controls={mediaMeta?.controls !== undefined ? mediaMeta.controls : !blendEdges}
+              autoPlay={
+                mediaMeta?.autoPlay !== undefined
+                  ? mediaMeta.autoPlay
+                  : allowSoundOnEntry || autoPlayMuted
+              }
               muted={
-                showcaseAudioActive
-                  ? true
-                  : userChoiceMuted !== null
-                  ? userChoiceMuted
-                  : allowSoundOnEntry
-                  ? false
-                  : autoPlayMuted
+                mediaMeta?.muted !== undefined
+                  ? mediaMeta.muted
+                  : showcaseAudioActive
+                    ? true
+                    : userChoiceMuted !== null
+                      ? userChoiceMuted
+                      : allowSoundOnEntry
+                        ? false
+                        : autoPlayMuted
               }
               preferUnmuted={
-                allowSoundOnEntry &&
-                !showcaseAudioActive &&
-                userChoiceMuted !== true
+                mediaMeta?.muted === false ||
+                (allowSoundOnEntry &&
+                  !showcaseAudioActive &&
+                  userChoiceMuted !== true)
               }
-              loop={allowSoundOnEntry || autoPlayMuted}
+              loop={
+                mediaMeta?.loop !== undefined
+                  ? mediaMeta.loop
+                  : allowSoundOnEntry || autoPlayMuted
+              }
               priority={isHeroPriority ? 'high' : 'normal'}
               rootMargin={allowSoundOnEntry ? '0px' : '60px 40px 60px 40px'}
               className="relative h-full w-full"
@@ -277,7 +385,13 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
               fetchPriority={isHeroPriority ? 'high' : 'auto'}
               decoding={isHeroPriority ? 'sync' : 'async'}
               onError={handleCandidateError}
-              className={`block w-full h-auto max-h-[720px] ${presentation.fitClass} ${presentation.focalClass}`}
+              style={{
+                objectFit: effectiveFit,
+                objectPosition: getFocalPositionStyle(effectiveFocal),
+              }}
+              className={`block w-full ${
+                frame.cssAspectRatio ? 'h-full' : 'h-auto max-h-[720px]'
+              }`}
             />
           )}
         </div>

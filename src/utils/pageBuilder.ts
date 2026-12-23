@@ -3,6 +3,7 @@ import {
   PUBLIC_SECTION_ORDER,
 } from '../data/landingContent.ts';
 import type { MediaFocalPosition, MediaObjectFit } from './mediaLibrary.ts';
+import { splitTextAtCursorForMedia } from './visualEditor.ts';
 
 export const PAGE_LAYOUT_LOCAL_STORAGE_KEY =
   'weekly_ai_tools_page_builder_layout_v1';
@@ -134,8 +135,10 @@ export type PageBlockType =
   | 'bullet-list'
   | 'spacer';
 
-export type PageBlockPlacement = 'top' | 'bottom';
+export type PageBlockPlacement = 'top' | 'inline' | 'bottom';
 export type BlockMediaAspectRatio = '16:9' | '4:3' | '1:1' | '9:16' | 'auto';
+export type BlockSpaceAfter = 'tight' | 'normal' | 'relaxed' | 'spacious';
+export type AttachedMediaLayout = 'below' | 'above' | 'left' | 'right';
 
 export interface PageBlockMediaSlot {
   assetId: string;
@@ -153,6 +156,8 @@ export interface PageBlock {
   id: string;
   type: PageBlockType;
   placement: PageBlockPlacement;
+  afterElementId?: string;
+  spaceAfter?: BlockSpaceAfter;
   // Heading / Text fields
   kicker?: string;
   heading?: string;
@@ -160,6 +165,10 @@ export interface PageBlock {
   text?: string;
   align?: 'left' | 'center';
   tone?: 'normal' | 'lead' | 'muted' | 'highlight-card';
+  // Optional attached image or video inside any text/heading block
+  attachedMedia?: PageBlockMediaSlot;
+  mediaLayout?: AttachedMediaLayout;
+  mediaAspectRatio?: BlockMediaAspectRatio;
   // Single Media ("once" image or video)
   media?: PageBlockMediaSlot;
   aspectRatio?: BlockMediaAspectRatio;
@@ -183,6 +192,21 @@ export interface PageBlock {
   // Spacer / Divider block
   showDivider?: boolean;
   spacerSize?: 'sm' | 'md' | 'lg';
+  // Section 3 modular editorial layout metadata (when placement === 'inline' && afterElementId === 's3-editorial')
+  s3Kind?: 'copy-ref' | 'frustration-card' | 'slot-media' | 'closing-cta';
+  s3Key?: string;
+  s3Variant?:
+    | 'kicker'
+    | 'headline'
+    | 'intro-lead'
+    | 'intro-turn'
+    | 'intro-closing'
+    | 'eyebrow'
+    | 'subheadline'
+    | 'name-role'
+    | 'achievements'
+    | 'closing-subtext'
+    | 'body';
 }
 
 export interface BuiltInSectionElementDef {
@@ -249,8 +273,7 @@ export const BUILTIN_SECTION_ELEMENT_DEFS: Record<
     dedicatedMediaTabLabel: 'Solution Section',
     elements: [
       { id: 'header', label: 'Intro Kicker, Headline & Paragraphs', category: 'copy' },
-      { id: 'pillars', label: '3 Practical Pillars List', category: 'copy' },
-      { id: 'archiveImages', label: 'Two Full-Width Archive Image Cards', category: 'media' },
+      { id: 'archiveImages', label: 'Before Proof & After Proof Sections', category: 'media' },
       { id: 'cta', label: 'Intro Section CTA Button', category: 'cta' },
     ],
   },
@@ -421,6 +444,18 @@ export function createUniqueBlockId(prefix = 'blk'): string {
   return `${prefix}_${Date.now().toString(36)}_${rand}`;
 }
 
+export function createDefaultPageBlock(
+  type: PageBlockType,
+  placement: PageBlockPlacement = 'bottom',
+  afterElementId?: string
+): PageBlock {
+  const block = createNewBlock(type, placement);
+  if (afterElementId) {
+    block.afterElementId = afterElementId;
+  }
+  return block;
+}
+
 export function createNewBlock(
   type: PageBlockType,
   placement: PageBlockPlacement = 'bottom'
@@ -452,7 +487,7 @@ export function createNewBlock(
         type,
         placement,
         media: createEmptyMediaSlot(),
-        aspectRatio: '16:9',
+        aspectRatio: 'auto',
         maxWidth: 'full',
       };
     case 'paired-images':
@@ -682,9 +717,44 @@ export function sanitizePageBlock(raw: unknown): PageBlock | null {
       ? r.id
       : createUniqueBlockId('blk');
   const placement: PageBlockPlacement =
-    r.placement === 'top' ? 'top' : 'bottom';
+    r.placement === 'top' || r.placement === 'inline' ? r.placement : 'bottom';
 
   const block: PageBlock = { id, type, placement };
+  if (
+    r.spaceAfter === 'tight' ||
+    r.spaceAfter === 'normal' ||
+    r.spaceAfter === 'relaxed' ||
+    r.spaceAfter === 'spacious'
+  ) {
+    block.spaceAfter = r.spaceAfter;
+  }
+  if (
+    placement === 'inline' &&
+    typeof r.afterElementId === 'string' &&
+    SAFE_ID_REGEX.test(r.afterElementId)
+  ) {
+    block.afterElementId = r.afterElementId;
+  }
+
+  const sanitizeAttachedFields = () => {
+    if (r.attachedMedia && typeof r.attachedMedia === 'object') {
+      block.attachedMedia = sanitizeMediaSlot(r.attachedMedia);
+      block.mediaLayout =
+        r.mediaLayout === 'above' ||
+        r.mediaLayout === 'left' ||
+        r.mediaLayout === 'right'
+          ? r.mediaLayout
+          : 'below';
+      block.mediaAspectRatio =
+        r.mediaAspectRatio === '16:9' ||
+        r.mediaAspectRatio === '4:3' ||
+        r.mediaAspectRatio === '1:1' ||
+        r.mediaAspectRatio === '9:16' ||
+        r.mediaAspectRatio === 'auto'
+          ? r.mediaAspectRatio
+          : 'auto';
+    }
+  };
 
   if (type === 'heading') {
     block.kicker = typeof r.kicker === 'string' ? r.kicker.slice(0, 120) : '';
@@ -692,6 +762,7 @@ export function sanitizePageBlock(raw: unknown): PageBlock | null {
       typeof r.heading === 'string' ? r.heading.slice(0, 300) : 'Section Heading';
     block.headingLevel = r.headingLevel === 'h3' ? 'h3' : 'h2';
     block.align = r.align === 'center' ? 'center' : 'left';
+    sanitizeAttachedFields();
   } else if (type === 'text') {
     block.text = typeof r.text === 'string' ? r.text.slice(0, 4000) : '';
     block.align = r.align === 'center' ? 'center' : 'left';
@@ -699,15 +770,17 @@ export function sanitizePageBlock(raw: unknown): PageBlock | null {
       r.tone === 'lead' || r.tone === 'muted' || r.tone === 'highlight-card'
         ? r.tone
         : 'normal';
+    sanitizeAttachedFields();
   } else if (type === 'single-media') {
     block.media = sanitizeMediaSlot(r.media);
     block.aspectRatio =
+      r.aspectRatio === '16:9' ||
       r.aspectRatio === '4:3' ||
       r.aspectRatio === '1:1' ||
       r.aspectRatio === '9:16' ||
       r.aspectRatio === 'auto'
         ? r.aspectRatio
-        : '16:9';
+        : 'auto';
     block.maxWidth =
       r.maxWidth === 'medium' || r.maxWidth === 'large' ? r.maxWidth : 'full';
   } else if (type === 'paired-images') {
@@ -730,7 +803,7 @@ export function sanitizePageBlock(raw: unknown): PageBlock | null {
       typeof r.countdownNote === 'string' ? r.countdownNote.slice(0, 300) : '';
   } else if (type === 'cta') {
     block.ctaLabel =
-      typeof r.ctaLabel === 'string' && r.ctaLabel.trim()
+      typeof r.ctaLabel === 'string'
         ? r.ctaLabel.slice(0, 80)
         : 'GET ACCESS NOW';
     block.ctaMode =
@@ -754,6 +827,34 @@ export function sanitizePageBlock(raw: unknown): PageBlock | null {
     block.showDivider = r.showDivider !== false;
     block.spacerSize =
       r.spacerSize === 'sm' || r.spacerSize === 'lg' ? r.spacerSize : 'md';
+  }
+
+  if (
+    r.s3Kind === 'copy-ref' ||
+    r.s3Kind === 'frustration-card' ||
+    r.s3Kind === 'slot-media' ||
+    r.s3Kind === 'closing-cta'
+  ) {
+    block.s3Kind = r.s3Kind;
+  }
+  if (typeof r.s3Key === 'string' && SAFE_ID_REGEX.test(r.s3Key)) {
+    block.s3Key = r.s3Key;
+  }
+  const validS3Variants = new Set([
+    'kicker',
+    'headline',
+    'intro-lead',
+    'intro-turn',
+    'intro-closing',
+    'eyebrow',
+    'subheadline',
+    'name-role',
+    'achievements',
+    'closing-subtext',
+    'body',
+  ]);
+  if (typeof r.s3Variant === 'string' && validS3Variants.has(r.s3Variant)) {
+    block.s3Variant = r.s3Variant as PageBlock['s3Variant'];
   }
 
   return block;
@@ -854,6 +955,9 @@ export function sanitizePageSectionConfig(
  * built-in sections are never lost even when saved layouts exist, and sorts
  * everything strictly by ascending `order`.
  */
+const TESTIMONIAL_TELEGRAM_SWAP_EPOCH_MS = 1797722900000;
+const TELEGRAM_AFTER_PROOFS_EPOCH_MS = 1798026000000;
+
 export function resolvePageSections(
   savedSections?: PageSectionConfig[] | null
 ): PageSectionConfig[] {
@@ -870,6 +974,26 @@ export function resolvePageSections(
     }
   });
 
+  const savedTestimonials = savedById.get('student-testimonials');
+  const savedTelegram = savedById.get('telegram-community-proof');
+  if (
+    savedTestimonials &&
+    savedTelegram &&
+    savedTestimonials.order === 6 &&
+    savedTelegram.order === 7 &&
+    (savedTestimonials.updatedAt ?? 0) < TESTIMONIAL_TELEGRAM_SWAP_EPOCH_MS &&
+    (savedTelegram.updatedAt ?? 0) < TESTIMONIAL_TELEGRAM_SWAP_EPOCH_MS
+  ) {
+    savedById.set('telegram-community-proof', {
+      ...savedTelegram,
+      order: 6,
+    });
+    savedById.set('student-testimonials', {
+      ...savedTestimonials,
+      order: 7,
+    });
+  }
+
   const mergedBuiltIns = defaults.map((def) => {
     const override = savedById.get(def.sectionId);
     return override ? { ...def, ...override, kind: 'builtin' as const } : def;
@@ -879,9 +1003,33 @@ export function resolvePageSections(
     (sec) => sec.kind === 'custom'
   );
 
-  return [...mergedBuiltIns, ...customSections]
-    .sort((a, b) => a.order - b.order)
-    .map((sec, idx) => ({ ...sec, order: idx }));
+  const ordered = [...mergedBuiltIns, ...customSections].sort(
+    (a, b) => a.order - b.order
+  );
+
+  const savedIntro = savedById.get('introducing-weekly-ai-tools');
+  const shouldMoveTelegramAfterProofs =
+    savedTelegram &&
+    (savedTelegram.updatedAt ?? 0) < TELEGRAM_AFTER_PROOFS_EPOCH_MS &&
+    (!savedIntro || (savedIntro.updatedAt ?? 0) < TELEGRAM_AFTER_PROOFS_EPOCH_MS);
+
+  if (shouldMoveTelegramAfterProofs) {
+    const tgIdx = ordered.findIndex(
+      (s) => s.sectionId === 'telegram-community-proof'
+    );
+    const introIdx = ordered.findIndex(
+      (s) => s.sectionId === 'introducing-weekly-ai-tools'
+    );
+    if (tgIdx >= 0 && introIdx >= 0 && tgIdx !== introIdx + 1) {
+      const [tgSec] = ordered.splice(tgIdx, 1);
+      const nextIntroIdx = ordered.findIndex(
+        (s) => s.sectionId === 'introducing-weekly-ai-tools'
+      );
+      ordered.splice(nextIntroIdx + 1, 0, tgSec);
+    }
+  }
+
+  return ordered.map((sec, idx) => ({ ...sec, order: idx }));
 }
 
 export function validatePageLayoutPayload(raw: unknown): {
@@ -1015,4 +1163,228 @@ export function getBuiltInSectionStyling(
           : '',
   };
 }
+
+export function insertPageBlockInSection(
+  sections: PageSectionConfig[],
+  sectionId: string,
+  newBlock: PageBlock,
+  afterBlockId?: string | null
+): PageSectionConfig[] {
+  return sections.map((sec) => {
+    if (sec.sectionId !== sectionId) return sec;
+    if (sec.blocks.length >= MAX_BLOCKS_PER_SECTION) return sec;
+    const nextBlocks = [...sec.blocks];
+    if (afterBlockId) {
+      const idx = nextBlocks.findIndex((b) => b.id === afterBlockId);
+      if (idx !== -1) {
+        nextBlocks.splice(idx + 1, 0, newBlock);
+        return { ...sec, blocks: nextBlocks, updatedAt: Date.now() };
+      }
+    }
+    nextBlocks.push(newBlock);
+    return { ...sec, blocks: nextBlocks, updatedAt: Date.now() };
+  });
+}
+
+export function updatePageBlockInSection(
+  sections: PageSectionConfig[],
+  sectionId: string,
+  blockId: string,
+  patch: Partial<PageBlock>
+): PageSectionConfig[] {
+  return sections.map((sec) => {
+    if (sec.sectionId !== sectionId) return sec;
+    return {
+      ...sec,
+      blocks: sec.blocks.map((blk) =>
+        blk.id === blockId ? { ...blk, ...patch } : blk
+      ),
+      updatedAt: Date.now(),
+    };
+  });
+}
+
+export function movePageBlockInSection(
+  sections: PageSectionConfig[],
+  sectionId: string,
+  blockId: string,
+  direction: 'up' | 'down'
+): PageSectionConfig[] {
+  return sections.map((sec) => {
+    if (sec.sectionId !== sectionId) return sec;
+    const idx = sec.blocks.findIndex((b) => b.id === blockId);
+    if (idx === -1) return sec;
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= sec.blocks.length) return sec;
+    const nextBlocks = [...sec.blocks];
+    const [moved] = nextBlocks.splice(idx, 1);
+    nextBlocks.splice(targetIdx, 0, moved);
+    return { ...sec, blocks: nextBlocks, updatedAt: Date.now() };
+  });
+}
+
+export function reorderPageBlocksInSection(
+  sections: PageSectionConfig[],
+  sectionId: string,
+  sourceBlockId: string,
+  targetBlockId: string
+): PageSectionConfig[] {
+  if (sourceBlockId === targetBlockId) return sections;
+  return sections.map((sec) => {
+    if (sec.sectionId !== sectionId) return sec;
+    const fromIdx = sec.blocks.findIndex((b) => b.id === sourceBlockId);
+    const toIdx = sec.blocks.findIndex((b) => b.id === targetBlockId);
+    if (fromIdx === -1 || toIdx === -1) return sec;
+    const nextBlocks = [...sec.blocks];
+    const [moved] = nextBlocks.splice(fromIdx, 1);
+    nextBlocks.splice(toIdx, 0, moved);
+    return { ...sec, blocks: nextBlocks, updatedAt: Date.now() };
+  });
+}
+
+export function duplicatePageBlockInSection(
+  sections: PageSectionConfig[],
+  sectionId: string,
+  blockId: string
+): PageSectionConfig[] {
+  return sections.map((sec) => {
+    if (sec.sectionId !== sectionId) return sec;
+    if (sec.blocks.length >= MAX_BLOCKS_PER_SECTION) return sec;
+    const idx = sec.blocks.findIndex((b) => b.id === blockId);
+    if (idx === -1) return sec;
+    const orig = sec.blocks[idx];
+    const cloned: PageBlock = {
+      ...orig,
+      id: createUniqueBlockId('blk'),
+      attachedMedia: orig.attachedMedia ? { ...orig.attachedMedia } : undefined,
+      media: orig.media ? { ...orig.media } : undefined,
+      leftMedia: orig.leftMedia ? { ...orig.leftMedia } : undefined,
+      rightMedia: orig.rightMedia ? { ...orig.rightMedia } : undefined,
+      items: orig.items ? [...orig.items] : undefined,
+    };
+    const nextBlocks = [...sec.blocks];
+    nextBlocks.splice(idx + 1, 0, cloned);
+    return { ...sec, blocks: nextBlocks, updatedAt: Date.now() };
+  });
+}
+
+export function deletePageBlockInSection(
+  sections: PageSectionConfig[],
+  sectionId: string,
+  blockId: string
+): PageSectionConfig[] {
+  return sections.map((sec) => {
+    if (sec.sectionId !== sectionId) return sec;
+    return {
+      ...sec,
+      blocks: sec.blocks.filter((b) => b.id !== blockId),
+      updatedAt: Date.now(),
+    };
+  });
+}
+
+export function insertPageBlockMediaAtCursor(
+  sections: PageSectionConfig[],
+  sectionId: string,
+  blockId: string,
+  cursorOffset: number,
+  currentText?: string
+): { nextSections: PageSectionConfig[]; insertedMediaBlock: PageBlock | null } {
+  let insertedMediaBlock: PageBlock | null = null;
+  const nextSections = sections.map((sec) => {
+    if (sec.sectionId !== sectionId) return sec;
+    if (sec.blocks.length >= MAX_BLOCKS_PER_SECTION) return sec;
+    const idx = sec.blocks.findIndex((b) => b.id === blockId);
+    if (idx === -1) return sec;
+
+    const target = sec.blocks[idx];
+    const mediaBlk = createDefaultPageBlock(
+      'single-media',
+      target.placement,
+      target.afterElementId
+    );
+    insertedMediaBlock = mediaBlk;
+    const nextBlocks = [...sec.blocks];
+
+    if (target.type === 'text') {
+      const rawText = currentText ?? target.text ?? '';
+      const split = splitTextAtCursorForMedia(rawText, cursorOffset);
+
+      if (split.position === 'before') {
+        if (split.after !== target.text) {
+          nextBlocks[idx] = { ...target, text: split.after };
+        }
+        nextBlocks.splice(idx, 0, mediaBlk);
+        return { ...sec, blocks: nextBlocks, updatedAt: Date.now() };
+      }
+
+      if (split.position === 'after') {
+        nextBlocks[idx] = { ...target, text: split.before };
+        nextBlocks.splice(idx + 1, 0, mediaBlk);
+        return { ...sec, blocks: nextBlocks, updatedAt: Date.now() };
+      }
+
+      if (sec.blocks.length + 2 > MAX_BLOCKS_PER_SECTION) {
+        nextBlocks[idx] = { ...target, text: rawText };
+        nextBlocks.splice(idx + 1, 0, mediaBlk);
+        return { ...sec, blocks: nextBlocks, updatedAt: Date.now() };
+      }
+
+      const tailBlk = createDefaultPageBlock(
+        'text',
+        target.placement,
+        target.afterElementId
+      );
+      tailBlk.text = split.after;
+      tailBlk.align = target.align;
+      tailBlk.tone = target.tone;
+      if (target.spaceAfter) tailBlk.spaceAfter = target.spaceAfter;
+
+      nextBlocks[idx] = { ...target, text: split.before };
+      nextBlocks.splice(idx + 1, 0, mediaBlk, tailBlk);
+      return { ...sec, blocks: nextBlocks, updatedAt: Date.now() };
+    }
+
+    // Heading or non-text block: insert before if cursor is at start, else immediately after
+    const textForCheck =
+      currentText ?? (target.type === 'heading' ? target.heading || '' : '');
+    const split = splitTextAtCursorForMedia(textForCheck, cursorOffset);
+    const insertIdx = split.position === 'before' ? idx : idx + 1;
+    nextBlocks.splice(insertIdx, 0, mediaBlk);
+    return { ...sec, blocks: nextBlocks, updatedAt: Date.now() };
+  });
+
+  return { nextSections, insertedMediaBlock };
+}
+
+export function movePageSectionOrder(
+  sections: PageSectionConfig[],
+  sectionId: string,
+  direction: 'up' | 'down'
+): PageSectionConfig[] {
+  const ordered = [...sections].sort((a, b) => a.order - b.order);
+  const idx = ordered.findIndex((s) => s.sectionId === sectionId);
+  if (idx === -1) return sections;
+  const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if (targetIdx < 0 || targetIdx >= ordered.length) return sections;
+  const [moved] = ordered.splice(idx, 1);
+  ordered.splice(targetIdx, 0, moved);
+  return ordered.map((s, order) => ({ ...s, order, updatedAt: Date.now() }));
+}
+
+export function reorderPageSectionByIds(
+  sections: PageSectionConfig[],
+  sourceSectionId: string,
+  targetSectionId: string
+): PageSectionConfig[] {
+  if (sourceSectionId === targetSectionId) return sections;
+  const ordered = [...sections].sort((a, b) => a.order - b.order);
+  const fromIdx = ordered.findIndex((s) => s.sectionId === sourceSectionId);
+  const toIdx = ordered.findIndex((s) => s.sectionId === targetSectionId);
+  if (fromIdx === -1 || toIdx === -1) return sections;
+  const [moved] = ordered.splice(fromIdx, 1);
+  ordered.splice(toIdx, 0, moved);
+  return ordered.map((s, order) => ({ ...s, order, updatedAt: Date.now() }));
+}
+
 

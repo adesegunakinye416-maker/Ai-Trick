@@ -1,4 +1,5 @@
 import React from 'react';
+import { useOptionalVisualEditor } from '../context/VisualEditorContext';
 import {
   composeEditorialStatements,
   tokenizeEditorialEmphasis,
@@ -8,6 +9,7 @@ import {
   type EditorialSegment,
   type EditorialStatement,
 } from '../utils/editorialTypography';
+import { EditableRichText } from './visual-editor/EditableRichText';
 
 export type EditorialTheme = 'dark' | 'light';
 export type EditorialScale = 'hero' | 'section' | 'compact';
@@ -216,6 +218,12 @@ export interface EditorialSalesTextProps {
   align?: 'center' | 'left';
   idPrefix?: string;
   className?: string;
+  editableFields?: {
+    kickerKey?: string;
+    headlineKey?: string;
+    paragraphKeys?: string[];
+    sectionId?: string;
+  };
 }
 
 export const EditorialSalesText: React.FC<EditorialSalesTextProps> = ({
@@ -232,56 +240,201 @@ export const EditorialSalesText: React.FC<EditorialSalesTextProps> = ({
   align = 'center',
   idPrefix = 'editorial',
   className = '',
+  editableFields,
 }) => {
-  const statements = paragraphs
-    ? composeEditorialStatements(paragraphs, {
-        idPrefix,
-        emphasisRules,
-        curatedOverrides,
-      })
-    : [];
+  const ve = useOptionalVisualEditor();
+  const isActivelyEditing = Boolean(ve?.isActivelyEditing);
+
+  const paragraphList = Array.isArray(paragraphs)
+    ? paragraphs
+    : typeof paragraphs === 'string'
+      ? [paragraphs]
+      : [];
+
+  const hasCustomRichFormattingOrStyle = Boolean(
+    editableFields?.paragraphKeys?.some(
+      (k, idx) =>
+        Boolean(ve?.activeTextStyles[k]) ||
+        /[*_={]/.test(paragraphList[idx] || '')
+    )
+  );
+
+  const statements =
+    paragraphs && !isActivelyEditing && !hasCustomRichFormattingOrStyle
+      ? composeEditorialStatements(paragraphs, {
+          idPrefix,
+          emphasisRules,
+          curatedOverrides,
+        })
+      : [];
+
+  const showKicker =
+    kicker !== undefined &&
+    (Boolean(kicker.trim()) ||
+      (isActivelyEditing && Boolean(editableFields?.kickerKey)));
+  const showHeadline =
+    headline !== undefined &&
+    (Boolean(headline.trim()) ||
+      (isActivelyEditing && Boolean(editableFields?.headlineKey)));
+  const hasVisibleParagraphText = paragraphList.some(
+    (p) => p.trim().length > 0
+  );
+  const showEditableParagraphs = Boolean(
+    editableFields?.paragraphKeys &&
+      (isActivelyEditing ||
+        (hasCustomRichFormattingOrStyle && hasVisibleParagraphText))
+  );
+
+  if (
+    !isActivelyEditing &&
+    !showKicker &&
+    !showHeadline &&
+    !showEditableParagraphs &&
+    statements.length === 0
+  ) {
+    return null;
+  }
 
   const containerAlign =
     align === 'center' ? 'text-center mx-auto max-w-2xl' : 'text-left max-w-3xl';
+  const headlineScaleClass =
+    scale === 'hero'
+      ? 'text-[clamp(1.95rem,4.5vw,3.75rem)] leading-[1.08]'
+      : scale === 'compact'
+        ? 'text-[22px] sm:text-3xl leading-[1.18]'
+        : 'text-[26px] sm:text-4xl lg:text-[42px] leading-[1.12]';
+  const baseHeadlineColor = theme === 'light' ? 'text-[#151515]' : 'text-[#F5F6F8]';
+  const headlineAlignClass = align === 'center' ? 'text-center mx-auto' : 'text-left';
+
+  const sizeClass =
+    statementSize === 'lg'
+      ? 'text-[17px] sm:text-[19px] lg:text-[21px]'
+      : 'text-[16px] sm:text-[18px]';
+  const paraAlignClass =
+    align === 'center' ? 'text-center mx-auto max-w-xl sm:max-w-2xl' : 'text-left max-w-2xl';
+  const paraBaseColor =
+    theme === 'light' ? 'text-[#3F434F] font-normal' : 'text-[#C8D0E4] font-normal';
 
   return (
     <div className={`space-y-4 sm:space-y-5 ${containerAlign} ${className}`}>
-      {kicker && (
+      {showKicker && (
         <div
           className={`flex items-center gap-2.5 ${
             align === 'center' ? 'justify-center' : 'justify-start'
           }`}
         >
-          <p
-            data-palette-accent={theme === 'dark' ? 'true' : undefined}
-            className={`text-xs font-mono-num font-bold uppercase tracking-[0.2em] ${
-              theme === 'light' ? 'text-[#4A4E5A]' : 'text-[#C8F542]'
-            }`}
-          >
-            {kicker}
-          </p>
+          {editableFields?.kickerKey ? (
+            <EditableRichText
+              fieldKey={editableFields.kickerKey}
+              value={kicker || ''}
+              as="p"
+              label="Section Kicker"
+              multiline={false}
+              className={`text-xs font-mono-num font-bold uppercase tracking-[0.2em] ${
+                theme === 'light' ? 'text-[#4A4E5A]' : 'text-[#C8F542]'
+              }`}
+            />
+          ) : (
+            <p
+              data-palette-accent={theme === 'dark' ? 'true' : undefined}
+              className={`text-xs font-mono-num font-bold uppercase tracking-[0.2em] ${
+                theme === 'light' ? 'text-[#4A4E5A]' : 'text-[#C8F542]'
+              }`}
+            >
+              {kicker}
+            </p>
+          )}
         </div>
       )}
 
-      {headline && (
-        <EditorialHeadline
-          text={headline}
-          emphasisRules={headlineEmphasis}
-          theme={theme}
-          as={headlineAs}
-          scale={scale}
-          align={align}
-        />
-      )}
+      {showHeadline &&
+        (editableFields?.headlineKey ? (
+          <EditableRichText
+            fieldKey={editableFields.headlineKey}
+            value={headline || ''}
+            as={headlineAs}
+            label="Section Headline"
+            mediaAnchorSectionId={editableFields.sectionId}
+            mediaAnchorElementId={
+              editableFields.sectionId ? `${editableFields.sectionId}-intro-end` : undefined
+            }
+            accentClassName={theme === 'light' ? 'text-[#101323] underline decoration-[#98C810]' : 'text-[#C8F542]'}
+            className={`font-extrabold tracking-[-0.02em] text-balance ${headlineScaleClass} ${baseHeadlineColor} ${headlineAlignClass}`}
+            renderReadContent={(txt, defaultNode) => {
+              if (/[*_={]/.test(txt) || ve?.activeTextStyles[editableFields.headlineKey!]) {
+                return defaultNode;
+              }
+              return (
+                <EditorialInlineText
+                  segments={tokenizeEditorialEmphasis(txt, headlineEmphasis)}
+                  theme={theme}
+                />
+              );
+            }}
+          />
+        ) : (
+          <EditorialHeadline
+            text={headline || ''}
+            emphasisRules={headlineEmphasis}
+            theme={theme}
+            as={headlineAs}
+            scale={scale}
+            align={align}
+          />
+        ))}
 
-      {statements.length > 0 && (
-        <EditorialStatementStream
-          statements={statements}
-          theme={theme}
-          size={statementSize}
-          align={align}
-          className="pt-1 sm:pt-2"
-        />
+      {showEditableParagraphs ? (
+        <div
+          className={`space-y-3.5 sm:space-y-4 leading-[1.62] ${paraAlignClass} pt-1 sm:pt-2`}
+        >
+          {paragraphList.map((pText, idx) => {
+            const pKey = editableFields?.paragraphKeys?.[idx];
+            if (!pKey) {
+              return pText.trim().length > 0 ? (
+                <p key={idx} className={`${sizeClass} ${paraBaseColor} text-balance`}>
+                  {pText}
+                </p>
+              ) : null;
+            }
+            return (
+              <EditableRichText
+                key={pKey}
+                fieldKey={pKey}
+                value={pText}
+                as="p"
+                label={`Intro Paragraph ${idx + 1}`}
+                mediaAnchorSectionId={editableFields?.sectionId}
+                mediaAnchorElementId={
+                  editableFields?.sectionId
+                    ? `${editableFields.sectionId}-intro-end`
+                    : undefined
+                }
+                accentClassName={theme === 'light' ? 'text-[#101323] font-bold underline decoration-[#98C810]' : 'text-[#C8F542] font-bold'}
+                className={`${sizeClass} ${paraBaseColor} text-balance`}
+                onAddParagraphAfter={
+                  editableFields?.sectionId
+                    ? () =>
+                        ve?.addInlineParagraphBlock(
+                          editableFields.sectionId!,
+                          `${editableFields.sectionId}-intro-end`,
+                          ''
+                        )
+                    : undefined
+                }
+              />
+            );
+          })}
+        </div>
+      ) : (
+        statements.length > 0 && (
+          <EditorialStatementStream
+            statements={statements}
+            theme={theme}
+            size={statementSize}
+            align={align}
+            className="pt-1 sm:pt-2"
+          />
+        )
       )}
     </div>
   );

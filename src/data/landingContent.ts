@@ -76,10 +76,10 @@ export const PUBLIC_SECTION_ORDER = [
   'ai-visual-showcase',
   'the-problem',
   'introducing-weekly-ai-tools',
+  'telegram-community-proof',
   'the-solution',
   'student-creations',
   'student-testimonials',
-  'telegram-community-proof',
   'who-its-for',
   'what-members-receive',
   'pricing-and-offer',
@@ -264,28 +264,13 @@ export const INTRODUCING_WEEKLY_AI_TOOLS_COPY = {
     'Instead of spending hours hunting across scattered social feeds for tools that stop working after two prompts, Weekly AI Tools brings tested resources, clear walkthroughs, and creative techniques together inside a single organized Telegram channel.',
     'You can browse by category, watch how real workflows come together step by step, and discover tools you can run right from your phone or computer.',
   ],
-  pillars: [
-    {
-      number: '01',
-      title: 'Tested Tools Without the Guesswork',
-      description:
-        'See which AI platforms work well for videos, images, talking characters, and brand visuals before you waste hours signing up everywhere.',
-    },
-    {
-      number: '02',
-      title: 'Step-by-Step Practical Guidance',
-      description:
-        'Learn how prompts, scene transitions, consistent characters, and editing steps fit together so your outputs look intentional.',
-    },
-    {
-      number: '03',
-      title: 'Searchable Telegram Archive',
-      description:
-        'Every tutorial, breakdown, and weekly discovery stays organized inside Telegram so you can revisit any resource whenever you need it.',
-    },
-  ],
+  pillars: [] as Array<{
+    number: string;
+    title: string;
+    description: string;
+  }>,
   ctaLabel: 'GET ACCESS NOW',
-  subtext: 'Private Telegram channel · One-time membership access.',
+  subtext: '',
 };
 
 // ============================================================================
@@ -645,7 +630,7 @@ export const PROOF_AREAS = {
   },
   telegramScreenshots: {
     areaId: 'proof-area-screenshots',
-    areaTag: '03 · Inside the Channel',
+    areaTag: '',
     title: 'And Where Do All These Discoveries Come Together?',
     description:
       "Inside your private Weekly AI Tools Telegram channel, you'll find a growing collection of useful AI resources, practical tutorials, creative demonstrations and discoveries worth exploring.",

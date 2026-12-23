@@ -18,6 +18,9 @@ import {
   mergeCanonicalAndDynamicSlots,
   planBatchSlotAssignments,
   formatUploadDate,
+  inferStandardAspectPreset,
+  aspectChoiceToCssRatio,
+  resolveCroppedMediaFrame,
   MediaAssetRecord,
   SectionAssignmentRecord,
 } from './mediaLibrary';
@@ -404,4 +407,129 @@ test('buildDynamicSlotDefinition creates sequential collision-free proof-feedbac
   assert.equal(studentExtra.recommendedCategory, 'Student Creations');
   assert.equal(studentExtra.defaultOrder, 5);
 });
+
+test('inferStandardAspectPreset and aspectChoiceToCssRatio handle standard presets and rounding tolerance', () => {
+  assert.equal(inferStandardAspectPreset(1600, 900), '16:9');
+  assert.equal(inferStandardAspectPreset(850, 478), '16:9');
+  assert.equal(inferStandardAspectPreset(800, 600), '4:3');
+  assert.equal(inferStandardAspectPreset(1000, 750), '4:3');
+  assert.equal(inferStandardAspectPreset(720, 720), '1:1');
+  assert.equal(inferStandardAspectPreset(540, 960), '9:16');
+  assert.equal(inferStandardAspectPreset(900, 450), 'auto');
+
+  assert.equal(aspectChoiceToCssRatio('16:9'), '16 / 9');
+  assert.equal(aspectChoiceToCssRatio('4:3'), '4 / 3');
+  assert.equal(aspectChoiceToCssRatio('1:1'), '1 / 1');
+  assert.equal(aspectChoiceToCssRatio('9:16'), '9 / 16');
+  assert.equal(
+    aspectChoiceToCssRatio('auto', { customAspect: '900/450' }),
+    '900 / 450'
+  );
+});
+
+test('resolveCroppedMediaFrame fits 16:9, 4:3, and custom Free crops edge-to-edge even when fallback differs', () => {
+  // 16:9 crop in Cloudinary URL overrides a 4:3 slot fallback and defaults to edge-to-edge cover
+  const crop16x9Url =
+    'https://res.cloudinary.com/demo/image/upload/c_crop,x_0,y_60,w_850,h_478/v1/photo.jpg';
+  const res16x9 = resolveCroppedMediaFrame({
+    url: crop16x9Url,
+    fallbackAspectRatio: '4:3',
+    fallbackObjectFit: 'contain',
+  });
+  assert.equal(res16x9.hasCrop, true);
+  assert.equal(res16x9.effectiveAspectRatio, '16:9');
+  assert.equal(res16x9.cssAspectRatio, '16 / 9');
+  assert.equal(res16x9.effectiveObjectFit, 'cover');
+
+  // 4:3 crop in Cloudinary URL overrides stale 16:9 explicit setting
+  const crop4x3Url =
+    'https://res.cloudinary.com/demo/image/upload/c_crop,x_100,y_0,w_800,h_600/v1/photo.jpg';
+  const res4x3 = resolveCroppedMediaFrame({
+    url: crop4x3Url,
+    explicitAspectRatio: '16:9',
+    explicitObjectFit: 'cover',
+  });
+  assert.equal(res4x3.effectiveAspectRatio, '4:3');
+  assert.equal(res4x3.cssAspectRatio, '4 / 3');
+  assert.equal(res4x3.effectiveObjectFit, 'cover');
+
+  // Custom free-form crop produces exact pixel ratio
+  const freeCropUrl =
+    'https://res.cloudinary.com/demo/image/upload/c_crop,x_10,y_10,w_900,h_450/v1/photo.jpg';
+  const resFree = resolveCroppedMediaFrame({
+    url: freeCropUrl,
+    fallbackAspectRatio: '16:9',
+  });
+  assert.equal(resFree.effectiveAspectRatio, 'auto');
+  assert.equal(resFree.cssAspectRatio, '900 / 450');
+  assert.equal(resFree.effectiveObjectFit, 'cover');
+
+  // Freshly uploaded non-c_crop file with explicit 4:3 aspect from cropper
+  const resUploaded4x3 = resolveCroppedMediaFrame({
+    url: 'https://res.cloudinary.com/demo/image/upload/v2/cropped.webp',
+    explicitAspectRatio: '4:3',
+    explicitObjectFit: 'cover',
+    fallbackAspectRatio: '16:9',
+  });
+  assert.equal(resUploaded4x3.effectiveAspectRatio, '4:3');
+  assert.equal(resUploaded4x3.cssAspectRatio, '4 / 3');
+  assert.equal(resUploaded4x3.effectiveObjectFit, 'cover');
+
+  // Uncropped image with auto aspect keeps undefined cssAspectRatio so card shrinks/grows to natural image dimensions
+  const resNaturalAuto = resolveCroppedMediaFrame({
+    url: 'https://res.cloudinary.com/demo/image/upload/v2/portrait.jpg',
+    explicitAspectRatio: 'auto',
+    fallbackAspectRatio: 'auto',
+    fallbackObjectFit: 'contain',
+  });
+  assert.equal(resNaturalAuto.effectiveAspectRatio, 'auto');
+  assert.equal(resNaturalAuto.cssAspectRatio, undefined);
+  assert.equal(resNaturalAuto.effectiveObjectFit, 'contain');
+});
+
+test('checkAssetDeletionGuard ignores cleared, invisible, or none-typed slot records', () => {
+  const staleAssignments: Record<string, SectionAssignmentRecord> = {
+    'hidden-slot': {
+      slotId: 'hidden-slot',
+      sectionId: 'the-problem',
+      sectionName: 'Problem Section',
+      slotLabel: 'Hidden Slot',
+      expectedType: 'image',
+      recommendedCategory: 'General Website Media',
+      assignedAssetId: 'asset_stale_1',
+      publicId: 'weekly_ai_tools/stale',
+      secureUrl: 'https://res.cloudinary.com/demo/image/upload/v1/stale.jpg',
+      posterUrl: '',
+      resourceType: 'image',
+      assetTitle: 'Stale Asset',
+      visible: false,
+      displayOrder: 1,
+      updatedByUid: 'admin_1',
+    },
+    'cleared-slot': {
+      slotId: 'cleared-slot',
+      sectionId: 'the-problem',
+      sectionName: 'Problem Section',
+      slotLabel: 'Cleared Slot',
+      expectedType: 'image',
+      recommendedCategory: 'General Website Media',
+      assignedAssetId: 'asset_stale_1',
+      publicId: '',
+      secureUrl: '',
+      posterUrl: '',
+      resourceType: 'none',
+      assetTitle: '',
+      visible: true,
+      displayOrder: 2,
+      updatedByUid: 'admin_1',
+    },
+  };
+
+  const guard = checkAssetDeletionGuard('asset_stale_1', staleAssignments);
+  assert.equal(guard.canDeleteImmediately, true);
+  assert.equal(guard.assignedSlots.length, 0);
+});
+
+
+
 

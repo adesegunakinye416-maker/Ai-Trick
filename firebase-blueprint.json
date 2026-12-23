@@ -495,6 +495,114 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SalesLetterDocument": {
+      "title": "SalesLetterDocument",
+      "description": "Modular direct-response sales letter document for Section 2 featuring editable headings, paragraphs, standalone media, and independent animated video strips.",
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique document ID (e.g., section-2-showcase)."
+        },
+        "kicker": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Optional section kicker label above the sales letter."
+        },
+        "blocks": {
+          "type": "array",
+          "description": "Bounded ordered list (max 80) of Section 2 sales letter blocks (heading, paragraph, media, video-strip)."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Marks the published Section 2 sales letter readable by public landing page visitors."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin UID who last published this sales letter document."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "docId",
+        "kicker",
+        "blocks",
+        "isPublic",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VisualEditorDoc": {
+      "title": "VisualEditorDoc",
+      "description": "Published or draft visual editing styles and media presentation settings managed by authenticated administrators.",
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string",
+          "enum": ["published", "draft"],
+          "description": "Whether this document stores the live published visual overrides or an admin-only work-in-progress draft."
+        },
+        "textStyles": {
+          "type": "object",
+          "description": "Map of inline text element IDs to typography/alignment/color overrides."
+        },
+        "mediaSettings": {
+          "type": "object",
+          "description": "Map of media slot/block IDs to aspect ratio, object-fit, focal position, and video playback settings."
+        },
+        "draftSnapshot": {
+          "type": "object",
+          "description": "Optional complete visual editor draft snapshot stored inside the admin-only draft document."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "True only for the published document so visitors can read visual styling without exposing drafts."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin UID who last updated this visual editor document."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "docId",
+        "textStyles",
+        "mediaSettings",
+        "isPublic",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -521,6 +629,14 @@
     "/pageBuilderSections/{sectionId}": {
       "schema": { "$ref": "#/entities/PageBuilderSection" },
       "description": "Admin-managed drag-and-drop page builder layout, visibility, color palettes, element toggles, and custom content blocks."
+    },
+    "/salesLetterDocuments/{docId}": {
+      "schema": { "$ref": "#/entities/SalesLetterDocument" },
+      "description": "Modular direct-response sales letter documents published by admins for Section 2."
+    },
+    "/visualEditorDocs/{docId}": {
+      "schema": { "$ref": "#/entities/VisualEditorDoc" },
+      "description": "Published visual editor style/media settings (public read) and admin-only draft snapshots."
     }
   }
 }

@@ -5,14 +5,28 @@
 
 import React, {
   Suspense,
-  lazy,
   useState,
   useEffect,
   useRef,
   useCallback,
   useMemo,
 } from 'react';
-import { ArrowUpRight, MessageSquare, ArrowDown, Check } from 'lucide-react';
+import { lazyWithRetry } from './utils/lazyWithRetry';
+import { ArrowUpRight, MessageSquare, Plus } from 'lucide-react';
+import {
+  VisualEditorProvider,
+  useVisualEditor,
+} from './context/VisualEditorContext';
+import { EditableRichText } from './components/visual-editor/EditableRichText';
+import { SectionArrangementWrapper } from './components/visual-editor/SectionArrangementWrapper';
+import {
+  DEFAULT_VISUAL_EDITOR_META,
+  VISUAL_EDITOR_PUBLISHED_DOC_ID,
+  VISUAL_EDITOR_PUBLISHED_LOCAL_KEY,
+  VISUAL_EDITOR_UPDATED_EVENT,
+  VisualEditorMeta,
+  sanitizeVisualEditorMeta,
+} from './utils/visualEditor';
 import {
   HERO_COPY,
   FAQ_ITEMS,
@@ -30,7 +44,6 @@ import {
   validateLandingCopyPayload,
 } from './utils/landingCopy';
 import { SectionAssignmentRecord } from './utils/mediaLibrary';
-import { selectDisplayedBrandSlots } from './utils/mediaFallback';
 import {
   DEFAULT_HERO_OFFER_CONFIG,
   HERO_OFFER_STORAGE_KEY,
@@ -46,10 +59,9 @@ import type { VisitorOfferStatus } from './utils/visitorOfferServer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
 import { MediaContainer } from './components/MediaContainer';
-import { UploadableMediaCard } from './components/UploadableMediaCard';
 import { FaqItem } from './components/FaqItem';
 import { Footer } from './components/Footer';
-import { RoadblockBackgroundCard } from './components/RoadblockBackgroundCard';
+import { ProblemSectionEditorial } from './components/ProblemSectionEditorial';
 import { SolutionSection } from './components/SolutionSection';
 import {
   EditorialInlineText,
@@ -63,7 +75,6 @@ import {
 import {
   FINAL_CTA_EDITORIAL_PRESET,
   HERO_EDITORIAL_PRESET,
-  PROBLEM_EDITORIAL_PRESET,
 } from './utils/editorialPresets';
 import {
   COURSE_NOTIFICATIONS_DOC_ID,
@@ -77,6 +88,7 @@ import type { CheckoutModalState } from './components/CheckoutVerificationModal'
 import {
   DynamicBlocksRenderer,
   CustomPageSection,
+  InlineBlocksAnchor,
 } from './components/DynamicBlocksRenderer';
 import {
   PAGE_LAYOUT_LOCAL_STORAGE_KEY,
@@ -88,44 +100,60 @@ import {
   resolvePageSections,
   validatePageLayoutPayload,
 } from './utils/pageBuilder';
+import {
+  SECTION2_SALES_LETTER_DOC_ID,
+  SECTION2_SALES_LETTER_STORAGE_KEY,
+  SECTION2_SALES_LETTER_UPDATED_EVENT,
+  Section2SalesLetterDocument,
+  createDefaultSection2SalesLetter,
+  sanitizeSection2SalesLetterDocument,
+  validateSection2SalesLetterDocument,
+} from './utils/section2SalesLetter';
 
 // Code-split heavy Admin CMS, below-fold sections, modals, and floating toast
 // so initial landing-page JS stays lean and loads rapidly on mobile networks.
-const AdminDashboard = lazy(() =>
+const AdminDashboard = lazyWithRetry(() =>
   import('./components/AdminDashboard').then((m) => ({
     default: m.AdminDashboard,
   }))
 );
-const AiVisualShowcaseSection = lazy(
+const AiVisualShowcaseSection = lazyWithRetry(
   () => import('./components/AiVisualShowcaseSection')
 );
-const IntroducingSection = lazy(() => import('./components/IntroducingSection'));
-const StudentCreationsSection = lazy(
+const IntroducingSection = lazyWithRetry(
+  () => import('./components/IntroducingSection')
+);
+const StudentCreationsSection = lazyWithRetry(
   () => import('./components/StudentCreationsSection')
 );
-const StudentTestimonialsSection = lazy(
+const StudentTestimonialsSection = lazyWithRetry(
   () => import('./components/StudentTestimonialsSection')
 );
-const TelegramCommunityProofSection = lazy(
+const TelegramCommunityProofSection = lazyWithRetry(
   () => import('./components/TelegramCommunityProofSection')
 );
-const WhoItsForSection = lazy(() => import('./components/WhoItsForSection'));
-const WhatMembersReceiveSection = lazy(
+const WhoItsForSection = lazyWithRetry(
+  () => import('./components/WhoItsForSection')
+);
+const WhatMembersReceiveSection = lazyWithRetry(
   () => import('./components/WhatMembersReceiveSection')
 );
-const PricingSection = lazy(() => import('./components/PricingSection'));
-const CheckoutVerificationModal = lazy(() =>
+const PricingSection = lazyWithRetry(() => import('./components/PricingSection'));
+const CheckoutVerificationModal = lazyWithRetry(() =>
   import('./components/CheckoutVerificationModal').then((m) => ({
     default: m.CheckoutVerificationModal,
   }))
 );
-const ExpiryRecoveryModal = lazy(() =>
+const ExpiryRecoveryModal = lazyWithRetry(() =>
   import('./components/ExpiryRecoveryModal').then((m) => ({
     default: m.ExpiryRecoveryModal,
   }))
 );
-const CourseAccessNotificationToast = lazy(
+const CourseAccessNotificationToast = lazyWithRetry(
   () => import('./components/CourseAccessNotificationToast')
+);
+const VisualEditorOverlayHost = lazyWithRetry(
+  () => import('./components/visual-editor/VisualEditorOverlayHost')
 );
 
 const SIGNED_OFFER_TOKEN_STORAGE_KEY = 'weekly_ai_tools_signed_offer_token_v1';
@@ -297,6 +325,36 @@ export default function App() {
 
   const [pageLayoutPayload, setPageLayoutPayload] =
     useState<PageLayoutPayload>(() => loadInitialPageLayoutPayload());
+
+  const [section2SalesLetter, setSection2SalesLetter] =
+    useState<Section2SalesLetterDocument | null>(() => {
+      if (typeof window === 'undefined') return null;
+      try {
+        const raw = window.localStorage.getItem(
+          SECTION2_SALES_LETTER_STORAGE_KEY
+        );
+        if (!raw) return null;
+        return sanitizeSection2SalesLetterDocument(JSON.parse(raw));
+      } catch {
+        return null;
+      }
+    });
+
+  const [visualEditorMeta, setVisualEditorMeta] = useState<VisualEditorMeta>(
+    () => {
+      if (typeof window === 'undefined') return DEFAULT_VISUAL_EDITOR_META;
+      try {
+        const raw = window.localStorage.getItem(
+          VISUAL_EDITOR_PUBLISHED_LOCAL_KEY
+        );
+        return raw
+          ? sanitizeVisualEditorMeta(JSON.parse(raw))
+          : DEFAULT_VISUAL_EDITOR_META;
+      } catch {
+        return DEFAULT_VISUAL_EDITOR_META;
+      }
+    }
+  );
 
   const [visitorExpiryTimestampMs, setVisitorExpiryTimestampMs] = useState<
     number | null
@@ -607,16 +665,49 @@ export default function App() {
       }
     };
 
-    const mergePublicAssignments = () => {
+    const readDeletedSlotsMap = (): Record<string, number> => {
+      try {
+        const raw = window.localStorage.getItem('weekly_ai_tools_deleted_slots_v1');
+        return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+      } catch {
+        return {};
+      }
+    };
+
+    const mergePublicAssignments = (ev?: Event) => {
+      const deletedDetail = (
+        ev as CustomEvent<{ deletedSlotIds?: string[] }> | undefined
+      )?.detail?.deletedSlotIds;
+      if (Array.isArray(deletedDetail)) {
+        deletedDetail.forEach((delId) => {
+          delete cloudMap[delId];
+        });
+      }
+
       const merged: Record<string, SectionAssignmentRecord> = {
         'hero-primary-video': DEFAULT_HERO_VIDEO_RECORD,
       };
+      const deletedTombstones = readDeletedSlotsMap();
 
-      // Apply cloud visible assignments
+      // Apply cloud visible assignments unless locally deleted/tombstoned more recently
       Object.values(cloudMap).forEach((rec) => {
-        if (rec && rec.visible !== false && rec.secureUrl) {
-          merged[rec.slotId] = rec;
+        if (!rec || rec.visible === false || !rec.secureUrl) return;
+        const deletedAt = deletedTombstones[rec.slotId] || 0;
+        const recUpdatedRaw = rec.updatedAt as unknown;
+        const recUpdatedMs =
+          typeof recUpdatedRaw === 'number'
+            ? recUpdatedRaw
+            : recUpdatedRaw &&
+                typeof (recUpdatedRaw as { toMillis?: () => number }).toMillis ===
+                  'function'
+              ? (recUpdatedRaw as { toMillis: () => number }).toMillis()
+              : typeof recUpdatedRaw === 'string'
+                ? Date.parse(recUpdatedRaw) || 0
+                : 0;
+        if (deletedAt > 0 && deletedAt >= recUpdatedMs) {
+          return;
         }
+        merged[rec.slotId] = rec;
       });
 
       // Apply local admin overrides (respecting both new uploads and restores/hides)
@@ -647,11 +738,12 @@ export default function App() {
       setAssignmentsLoaded(true);
     }
 
+    const handleAssignmentsEvent = (ev: Event) => mergePublicAssignments(ev);
     window.addEventListener(
       'weekly-ai-tools-assignments-updated',
-      mergePublicAssignments
+      handleAssignmentsEvent
     );
-    window.addEventListener('storage', mergePublicAssignments);
+    window.addEventListener('storage', handleAssignmentsEvent);
 
     let active = true;
     let unsubscribe: (() => void) | null = null;
@@ -730,9 +822,9 @@ export default function App() {
       if (unsubscribe) unsubscribe();
       window.removeEventListener(
         'weekly-ai-tools-assignments-updated',
-        mergePublicAssignments
+        handleAssignmentsEvent
       );
-      window.removeEventListener('storage', mergePublicAssignments);
+      window.removeEventListener('storage', handleAssignmentsEvent);
     };
   }, []);
 
@@ -991,35 +1083,188 @@ export default function App() {
     };
   }, []);
 
-  const landingCopy = useMemo(
-    () => resolveLandingCopy(landingCopyPayload.overrides),
-    [landingCopyPayload.overrides]
-  );
+  // Subscribe to published Section 2 sales letter document (Firestore + server API + local sync)
+  useEffect(() => {
+    const syncLocalSection2 = (event?: Event) => {
+      if (
+        event instanceof StorageEvent &&
+        event.key !== SECTION2_SALES_LETTER_STORAGE_KEY
+      ) {
+        return;
+      }
+      try {
+        const raw = window.localStorage.getItem(
+          SECTION2_SALES_LETTER_STORAGE_KEY
+        );
+        if (!raw) return;
+        const parsed = sanitizeSection2SalesLetterDocument(JSON.parse(raw));
+        setSection2SalesLetter((prev) =>
+          parsed.updatedAt >= (prev?.updatedAt ?? 0) ? parsed : prev
+        );
+      } catch {
+        // ignore malformed local cache
+      }
+    };
 
-  const visibleSections = useMemo(
-    () =>
-      resolvePageSections(pageLayoutPayload.sections).filter(
-        (sec) => sec.visible !== false
-      ),
-    [pageLayoutPayload.sections]
-  );
+    window.addEventListener(
+      SECTION2_SALES_LETTER_UPDATED_EVENT,
+      syncLocalSection2
+    );
+    window.addEventListener('storage', syncLocalSection2);
 
-  const visibleSectionIdSet = useMemo(
-    () => new Set(visibleSections.map((sec) => sec.sectionId)),
-    [visibleSections]
-  );
+    fetch('/api/section2-sales-letter')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data || !data.saved || !data.document) return;
+        const { sanitized } = validateSection2SalesLetterDocument(data.document);
+        setSection2SalesLetter((prev) =>
+          sanitized.updatedAt >= (prev?.updatedAt ?? 0) ? sanitized : prev
+        );
+      })
+      .catch(() => {});
 
-  const visibleHeaderCopy = useMemo(
-    () => ({
-      ...landingCopy.header,
-      navLinks: landingCopy.header.navLinks.filter(
-        (link) =>
-          !link.href.startsWith('#') ||
-          visibleSectionIdSet.has(link.href.slice(1))
-      ),
-    }),
-    [landingCopy.header, visibleSectionIdSet]
-  );
+    let active = true;
+    let unsubSection2: (() => void) | null = null;
+
+    const cancelDeferred = runWhenInteractiveOrIdle(() => {
+      Promise.all([import('firebase/firestore'), import('./firebasePublic')])
+        .then(([{ collection, limit, onSnapshot, query, where }, { publicDb }]) => {
+          if (!active) return;
+          const docQuery = query(
+            collection(publicDb, 'salesLetterDocuments'),
+            where('docId', '==', SECTION2_SALES_LETTER_DOC_ID),
+            where('isPublic', '==', true),
+            limit(1)
+          );
+          unsubSection2 = onSnapshot(
+            docQuery,
+            (snapshot) => {
+              if (snapshot.empty) return;
+              const snap = snapshot.docs[0];
+              const raw = snap.data() as Record<string, unknown>;
+              const ts =
+                raw?.updatedAt &&
+                typeof (raw.updatedAt as { toMillis?: () => number })
+                  .toMillis === 'function'
+                  ? (raw.updatedAt as { toMillis: () => number }).toMillis()
+                  : typeof raw?.updatedAt === 'number'
+                    ? (raw.updatedAt as number)
+                    : Date.now();
+              const { sanitized } = validateSection2SalesLetterDocument({
+                ...raw,
+                updatedAt: ts,
+              });
+              setSection2SalesLetter((prev) =>
+                sanitized.updatedAt >= (prev?.updatedAt ?? 0) ? sanitized : prev
+              );
+            },
+            (err) => {
+              console.warn('Public Section 2 sales letter listener warning:', err);
+            }
+          );
+        })
+        .catch(() => {});
+    }, 5000);
+
+    return () => {
+      active = false;
+      cancelDeferred();
+      if (unsubSection2) unsubSection2();
+      window.removeEventListener(
+        SECTION2_SALES_LETTER_UPDATED_EVENT,
+        syncLocalSection2
+      );
+      window.removeEventListener('storage', syncLocalSection2);
+    };
+  }, []);
+
+  // Subscribe to published Visual Editor styling & media presentation metadata
+  useEffect(() => {
+    const syncLocalVisualMeta = (event?: Event) => {
+      if (
+        event instanceof StorageEvent &&
+        event.key !== VISUAL_EDITOR_PUBLISHED_LOCAL_KEY
+      ) {
+        return;
+      }
+      try {
+        const raw = window.localStorage.getItem(
+          VISUAL_EDITOR_PUBLISHED_LOCAL_KEY
+        );
+        if (!raw) return;
+        const parsed = sanitizeVisualEditorMeta(JSON.parse(raw));
+        setVisualEditorMeta((prev) =>
+          parsed.updatedAt >= prev.updatedAt ? parsed : prev
+        );
+      } catch {}
+    };
+
+    window.addEventListener(VISUAL_EDITOR_UPDATED_EVENT, syncLocalVisualMeta);
+    window.addEventListener('storage', syncLocalVisualMeta);
+
+    fetch('/api/visual-editor/published')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data) return;
+        const parsed = sanitizeVisualEditorMeta(data);
+        setVisualEditorMeta((prev) =>
+          parsed.updatedAt >= prev.updatedAt ? parsed : prev
+        );
+      })
+      .catch(() => {});
+
+    let active = true;
+    let unsubMeta: (() => void) | null = null;
+
+    const cancelDeferred = runWhenInteractiveOrIdle(() => {
+      Promise.all([import('firebase/firestore'), import('./firebasePublic')])
+        .then(([{ doc, onSnapshot }, { publicDb }]) => {
+          if (!active) return;
+          const docRef = doc(
+            publicDb,
+            'visualEditorDocs',
+            VISUAL_EDITOR_PUBLISHED_DOC_ID
+          );
+          unsubMeta = onSnapshot(
+            docRef,
+            (snap) => {
+              if (!snap.exists()) return;
+              const raw = snap.data() as Record<string, unknown>;
+              const ts =
+                raw?.updatedAt &&
+                typeof (raw.updatedAt as { toMillis?: () => number })
+                  .toMillis === 'function'
+                  ? (raw.updatedAt as { toMillis: () => number }).toMillis()
+                  : typeof raw?.updatedAt === 'number'
+                    ? (raw.updatedAt as number)
+                    : Date.now();
+              const parsed = sanitizeVisualEditorMeta({
+                ...raw,
+                updatedAt: ts,
+              });
+              setVisualEditorMeta((prev) =>
+                parsed.updatedAt >= prev.updatedAt ? parsed : prev
+              );
+            },
+            (err) => {
+              console.warn('Public visual editor meta listener warning:', err);
+            }
+          );
+        })
+        .catch(() => {});
+    }, 5000);
+
+    return () => {
+      active = false;
+      cancelDeferred();
+      if (unsubMeta) unsubMeta();
+      window.removeEventListener(
+        VISUAL_EDITOR_UPDATED_EVENT,
+        syncLocalVisualMeta
+      );
+      window.removeEventListener('storage', syncLocalVisualMeta);
+    };
+  }, []);
 
   const heroOffer = useMemo(
     () =>
@@ -1033,9 +1278,17 @@ export default function App() {
   );
   const formattedPrice = heroOffer.formattedActivePrice;
   const whatsAppUrl = heroOffer.whatsAppUrl;
-  const isLandingRoute = !routePath.startsWith('/admin');
   const heroOfferRef = useRef(heroOffer);
   heroOfferRef.current = heroOffer;
+
+  const resolvedLiveSection2 = useMemo(
+    () =>
+      section2SalesLetter ||
+      createDefaultSection2SalesLetter({
+        assignments: publicAssignments,
+      }),
+    [section2SalesLetter, publicAssignments]
+  );
 
   // Countdown sections have been removed from the website, so do not auto-pop expired-countdown modals on entry.
 
@@ -1217,119 +1470,41 @@ export default function App() {
     [applyServerOfferSession]
   );
 
-  // Dynamic multi-asset proof items added in the Admin Dashboard (memoized to avoid re-renders on countdown ticks)
-  const dynamicFeedbackRecords = useMemo(
-    () =>
-      Object.values(publicAssignments)
-        .filter(
-          (rec) =>
-            rec.slotId.startsWith('proof-feedback-extra-') &&
-            rec.visible &&
-            rec.assignedAssetId &&
-            rec.secureUrl
-        )
-        .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)),
-    [publicAssignments]
-  );
-
-  const dynamicCreationRecords = useMemo(
-    () =>
-      Object.values(publicAssignments)
-        .filter(
-          (rec) =>
-            rec.slotId.startsWith('proof-creation-extra-') &&
-            rec.visible &&
-            rec.assignedAssetId &&
-            rec.secureUrl
-        )
-        .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)),
-    [publicAssignments]
-  );
-
-  const dynamicScreenshotRecords = useMemo(
-    () =>
-      Object.values(publicAssignments)
-        .filter(
-          (rec) =>
-            rec.slotId.startsWith('proof-telegram-screenshot-extra-') &&
-            rec.visible &&
-            rec.assignedAssetId &&
-            rec.secureUrl
-        )
-        .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)),
-    [publicAssignments]
-  );
-
-  const dynamicStudentCreationRecords = useMemo(
-    () =>
-      Object.values(publicAssignments)
-        .filter(
-          (rec) =>
-            rec.slotId.startsWith('student-creation-extra-') &&
-            rec.visible &&
-            rec.assignedAssetId &&
-            rec.secureUrl
-        )
-        .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)),
-    [publicAssignments]
-  );
-
-  // Compute genuine counts strictly from live uploaded records (never fabricated)
-  const liveProofCounts = useMemo(() => {
-    const isLive = (slotId: string) => {
-      const rec = publicAssignments[slotId];
-      return Boolean(rec && rec.visible !== false && rec.assignedAssetId && rec.secureUrl);
-    };
-    const creations =
-      ['student-creation-1', 'student-creation-2', 'student-creation-3', 'student-creation-4'].filter(
-        isLive
-      ).length + dynamicStudentCreationRecords.length;
-    const testimonials =
-      ['proof-feedback-1', 'proof-feedback-2', 'proof-experience-1', 'proof-experience-2'].filter(
-        isLive
-      ).length + dynamicFeedbackRecords.length;
-    const telegram =
-      [
-        'proof-telegram-screenshot-1',
-        'proof-telegram-screenshot-2',
-        'proof-telegram-screenshot-3',
-      ].filter(isLive).length + dynamicScreenshotRecords.length;
-    return { creations, testimonials, telegram };
-  }, [
-    publicAssignments,
-    dynamicStudentCreationRecords.length,
-    dynamicFeedbackRecords.length,
-    dynamicScreenshotRecords.length,
-  ]);
-
-  const syncedFaqItems = useMemo(
-    () =>
-      landingCopy.faq.items.map((item) => ({
-        ...item,
-        question: item.question
-          .replace(/\{PRICE\}/g, formattedPrice)
-          .replace(/₦2,000/g, formattedPrice),
-        answer: item.answer
-          .replace(/\{PRICE\}/g, formattedPrice)
-          .replace(/₦2,000/g, formattedPrice),
-      })),
-    [landingCopy.faq.items, formattedPrice]
-  );
-
-  const handleToggleFaq = useCallback((id: string) => {
-    setOpenFaqId((prev) => toggleFaqItem(prev, id));
-  }, []);
-
   const handleNavigateAdmin = useCallback(() => {
     navigateTo('/admin');
-  }, [navigateTo]);
-
-  const scrollToSection = useCallback((sectionId: string) => {
-    const element = document.getElementById(sectionId);
-    if (element) {
-      element.scrollIntoView({ behavior: 'smooth' });
-    }
   }, []);
+
+  const handleNavigateVisualEditor = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/?edit=1');
+    }
+    setRoutePath('/');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleCommitVisualPublished = useCallback(
+    (snapshot: {
+      copyOverrides: LandingCopyOverrides;
+      pageSections: PageSectionConfig[];
+      section2SalesLetter: Section2SalesLetterDocument;
+      assignments: Record<string, SectionAssignmentRecord>;
+      visualMeta: VisualEditorMeta;
+    }) => {
+      const ts = snapshot.visualMeta.updatedAt || Date.now();
+      setLandingCopyPayload({
+        overrides: snapshot.copyOverrides,
+        updatedAt: ts,
+      });
+      setPageLayoutPayload({
+        sections: snapshot.pageSections,
+        updatedAt: ts,
+      });
+      setSection2SalesLetter(snapshot.section2SalesLetter);
+      setPublicAssignments(snapshot.assignments);
+      setVisualEditorMeta(snapshot.visualMeta);
+    },
+    []
+  );
 
   // Protected Admin Route (/admin) — strictly separated from public landing page (kept after all hooks)
   if (routePath.startsWith('/admin')) {
@@ -1347,22 +1522,268 @@ export default function App() {
             </div>
           }
         >
-          <AdminDashboard onNavigatePublic={() => navigateTo('/')} />
+          <AdminDashboard
+            onNavigatePublic={() => navigateTo('/')}
+            onNavigateVisualEditor={handleNavigateVisualEditor}
+          />
         </Suspense>
       </ErrorBoundary>
     );
   }
 
+  return (
+    <ErrorBoundary>
+      <VisualEditorProvider
+        liveCopyOverrides={landingCopyPayload.overrides}
+        livePageSections={pageLayoutPayload.sections}
+        liveSection2SalesLetter={resolvedLiveSection2}
+        liveAssignments={publicAssignments}
+        liveVisualMeta={visualEditorMeta}
+        onCommitPublished={handleCommitVisualPublished}
+      >
+        <LandingPageContent
+          heroOffer={heroOffer}
+          formattedPrice={formattedPrice}
+          whatsAppUrl={whatsAppUrl}
+          heroOfferConfig={heroOfferConfig}
+          offerLifecycleMeta={offerLifecycleMeta}
+          visitorExpiryTimestampMs={visitorExpiryTimestampMs}
+          serverClockOffsetMs={serverClockOffsetMs}
+          courseNotificationsConfig={courseNotificationsConfig}
+          assignmentsLoaded={assignmentsLoaded}
+          openFaqId={openFaqId}
+          setOpenFaqId={setOpenFaqId}
+          recoveryModalOpen={recoveryModalOpen}
+          isClaimingRecovery={isClaimingRecovery}
+          recoveryErrorMessage={recoveryErrorMessage}
+          handleDismissRecoveryModal={handleDismissRecoveryModal}
+          handleOpenRecoveryModal={handleOpenRecoveryModal}
+          handleClaimRecovery={handleClaimRecovery}
+          checkoutModal={checkoutModal}
+          setCheckoutModal={setCheckoutModal}
+          handleInitiateCheckout={handleInitiateCheckout}
+          handleNavigateAdmin={handleNavigateAdmin}
+        />
+      </VisualEditorProvider>
+    </ErrorBoundary>
+  );
+}
+
+interface LandingPageContentProps {
+  heroOffer: ReturnType<typeof resolveHeroOfferPresentation>;
+  formattedPrice: string;
+  whatsAppUrl: string;
+  heroOfferConfig: HeroOfferConfig;
+  offerLifecycleMeta?: OfferLifecycleMeta;
+  visitorExpiryTimestampMs: number | null;
+  serverClockOffsetMs: number;
+  courseNotificationsConfig: CourseNotificationsConfig;
+  assignmentsLoaded: boolean;
+  openFaqId: string | null;
+  setOpenFaqId: React.Dispatch<React.SetStateAction<string | null>>;
+  recoveryModalOpen: boolean;
+  isClaimingRecovery: boolean;
+  recoveryErrorMessage: string | null;
+  handleDismissRecoveryModal: () => void;
+  handleOpenRecoveryModal: () => void;
+  handleClaimRecovery: () => void;
+  checkoutModal: CheckoutModalState;
+  setCheckoutModal: React.Dispatch<React.SetStateAction<CheckoutModalState>>;
+  handleInitiateCheckout: (source: string, explicitPriceOverride?: number) => void;
+  handleNavigateAdmin: () => void;
+}
+
+const LandingPageContent: React.FC<LandingPageContentProps> = ({
+  heroOffer,
+  formattedPrice,
+  whatsAppUrl,
+  heroOfferConfig,
+  offerLifecycleMeta,
+  visitorExpiryTimestampMs,
+  serverClockOffsetMs,
+  courseNotificationsConfig,
+  assignmentsLoaded,
+  openFaqId,
+  setOpenFaqId,
+  recoveryModalOpen,
+  isClaimingRecovery,
+  recoveryErrorMessage,
+  handleDismissRecoveryModal,
+  handleOpenRecoveryModal,
+  handleClaimRecovery,
+  checkoutModal,
+  setCheckoutModal,
+  handleInitiateCheckout,
+  handleNavigateAdmin,
+}) => {
+  const ve = useVisualEditor();
+  const isActivelyEditing = ve.isActivelyEditing;
+  const activeAssignments = ve.activeAssignments;
+  const activeSection2 = ve.activeSection2SalesLetter;
+
+  const landingCopy = useMemo(
+    () => resolveLandingCopy(ve.activeCopyOverrides),
+    [ve.activeCopyOverrides]
+  );
+
+  const visibleSections = useMemo(() => {
+    const resolved = resolvePageSections(ve.activePageSections);
+    return isActivelyEditing
+      ? resolved
+      : resolved.filter((sec) => sec.visible !== false);
+  }, [ve.activePageSections, isActivelyEditing]);
+
+  const visibleSectionIdSet = useMemo(
+    () => new Set(visibleSections.map((sec) => sec.sectionId)),
+    [visibleSections]
+  );
+
+  const visibleHeaderCopy = useMemo(
+    () => ({
+      ...landingCopy.header,
+      navLinks: landingCopy.header.navLinks.filter(
+        (link) =>
+          !link.href.startsWith('#') ||
+          visibleSectionIdSet.has(link.href.slice(1))
+      ),
+    }),
+    [landingCopy.header, visibleSectionIdSet]
+  );
+
+  // Dynamic multi-asset proof items added in the Admin Dashboard
+  const dynamicFeedbackRecords = useMemo(
+    () =>
+      Object.values(activeAssignments)
+        .filter(
+          (rec) =>
+            rec.slotId.startsWith('proof-feedback-extra-') &&
+            rec.visible &&
+            rec.assignedAssetId &&
+            rec.secureUrl
+        )
+        .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)),
+    [activeAssignments]
+  );
+
+  const dynamicCreationRecords = useMemo(
+    () =>
+      Object.values(activeAssignments)
+        .filter(
+          (rec) =>
+            rec.slotId.startsWith('proof-creation-extra-') &&
+            rec.visible &&
+            rec.assignedAssetId &&
+            rec.secureUrl
+        )
+        .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)),
+    [activeAssignments]
+  );
+
+  const dynamicScreenshotRecords = useMemo(
+    () =>
+      Object.values(activeAssignments)
+        .filter(
+          (rec) =>
+            rec.slotId.startsWith('proof-telegram-screenshot-extra-') &&
+            rec.visible &&
+            rec.assignedAssetId &&
+            rec.secureUrl
+        )
+        .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)),
+    [activeAssignments]
+  );
+
+  const dynamicStudentCreationRecords = useMemo(
+    () =>
+      Object.values(activeAssignments)
+        .filter(
+          (rec) =>
+            rec.slotId.startsWith('student-creation-extra-') &&
+            rec.visible &&
+            rec.assignedAssetId &&
+            rec.secureUrl
+        )
+        .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)),
+    [activeAssignments]
+  );
+
+  const liveProofCounts = useMemo(() => {
+    const isLive = (slotId: string) => {
+      const rec = activeAssignments[slotId];
+      return Boolean(
+        rec && rec.visible !== false && rec.assignedAssetId && rec.secureUrl
+      );
+    };
+    const creations =
+      [
+        'student-creation-1',
+        'student-creation-2',
+        'student-creation-3',
+        'student-creation-4',
+      ].filter(isLive).length + dynamicStudentCreationRecords.length;
+    const testimonials =
+      [
+        'proof-feedback-1',
+        'proof-feedback-2',
+        'proof-experience-1',
+        'proof-experience-2',
+      ].filter(isLive).length + dynamicFeedbackRecords.length;
+    const telegram =
+      [
+        'proof-telegram-screenshot-1',
+        'proof-telegram-screenshot-2',
+        'proof-telegram-screenshot-3',
+      ].filter(isLive).length + dynamicScreenshotRecords.length;
+    return { creations, testimonials, telegram };
+  }, [
+    activeAssignments,
+    dynamicStudentCreationRecords.length,
+    dynamicFeedbackRecords.length,
+    dynamicScreenshotRecords.length,
+  ]);
+
+  const syncedFaqItems = useMemo(
+    () =>
+      landingCopy.faq.items.map((item) => ({
+        ...item,
+        question: isActivelyEditing
+          ? item.question
+          : item.question
+              .replace(/\{PRICE\}/g, formattedPrice)
+              .replace(/₦2,000/g, formattedPrice),
+        answer: isActivelyEditing
+          ? item.answer
+          : item.answer
+              .replace(/\{PRICE\}/g, formattedPrice)
+              .replace(/₦2,000/g, formattedPrice),
+      })),
+    [landingCopy.faq.items, formattedPrice, isActivelyEditing]
+  );
+
+  const handleToggleFaq = useCallback(
+    (id: string) => {
+      setOpenFaqId((prev) => toggleFaqItem(prev, id));
+    },
+    [setOpenFaqId]
+  );
+
+  const scrollToSection = useCallback((sectionId: string) => {
+    const element = document.getElementById(sectionId);
+    if (element) {
+      element.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, []);
+
   const resolveSlotAssignment = (
     primarySlotId: string,
     fallbackSlotId?: string
   ): SectionAssignmentRecord | undefined => {
-    const primary = publicAssignments[primarySlotId];
+    const primary = activeAssignments[primarySlotId];
     if (primary && primary.visible && primary.assignedAssetId && primary.secureUrl) {
       return primary;
     }
     if (fallbackSlotId) {
-      const fallback = publicAssignments[fallbackSlotId];
+      const fallback = activeAssignments[fallbackSlotId];
       if (
         fallback &&
         fallback.visible &&
@@ -1385,6 +1806,7 @@ export default function App() {
     if (matchingBlocks.length === 0) return null;
     return (
       <DynamicBlocksRenderer
+        sectionId={sec.sectionId}
         blocks={matchingBlocks}
         palette={sec.palette}
         whatsAppUrl={whatsAppUrl}
@@ -1396,11 +1818,30 @@ export default function App() {
     );
   };
 
+  const handleAddFaqQuestion = () => {
+    for (const num of [7, 8, 9, 10]) {
+      const qKey = `faq_${num}_question`;
+      const aKey = `faq_${num}_answer`;
+      if (!(ve.activeCopyOverrides[qKey] || '').trim()) {
+        ve.updateCopyField(qKey, 'New Frequently Asked Question?', true);
+        ve.updateCopyField(
+          aKey,
+          'Click here to write your clear, helpful answer for visitors.',
+          false
+        );
+        return;
+      }
+    }
+  };
+
+  const canAddMoreFaqs = [7, 8, 9, 10].some(
+    (num) => !(ve.activeCopyOverrides[`faq_${num}_question`] || '').trim()
+  );
+
   const renderPageSection = (sec: PageSectionConfig): React.ReactNode => {
     if (sec.kind === 'custom') {
       return (
         <CustomPageSection
-          key={sec.sectionId}
           section={sec}
           whatsAppUrl={whatsAppUrl}
           offer={heroOffer}
@@ -1418,194 +1859,210 @@ export default function App() {
 
     switch (sec.sectionId) {
       case 'hero': {
-        const showOfferBadge = !hidden.has('offerBadge');
-        const showPriceBox = !hidden.has('priceBox');
-        const showOfferContent = showOfferBadge || showPriceBox;
-        return (
-            <section
-              key={sec.sectionId}
-              id="hero"
-              data-section-id="hero"
-              data-palette-custom={isPaletteCustom ? 'true' : undefined}
-              style={paletteStyle as React.CSSProperties | undefined}
-              className={`relative overflow-hidden pt-7 pb-14 sm:pt-14 sm:pb-24 bg-[#101323] border-b border-[#F5F6F8]/10 ${paddingClass}`}
-            >
-              {topBlocks && (
-                <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mb-7 sm:mb-9">
-                  {topBlocks}
-                </div>
-              )}
+        const useEditableHeroSub =
+          isActivelyEditing ||
+          Boolean(ve.activeTextStyles.hero_subheadline) ||
+          /[*_={]/.test(landingCopy.hero.subheadline);
 
-              {/* 1. Hero Headline with centered editorial balance and #C8F542 highlight */}
-              {!hidden.has('headline') && (
+        return (
+          <section
+            id="hero"
+            data-section-id="hero"
+            data-palette-custom={isPaletteCustom ? 'true' : undefined}
+            style={paletteStyle as React.CSSProperties | undefined}
+            className={`relative overflow-hidden pt-7 pb-14 sm:pt-14 sm:pb-24 bg-[#101323] border-b border-[#F5F6F8]/10 ${paddingClass}`}
+          >
+            {topBlocks && (
+              <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mb-7 sm:mb-9">
+                {topBlocks}
+              </div>
+            )}
+
+            {/* 1. Hero Headline with centered editorial balance and #C8F542 highlight */}
+            {!hidden.has('headline') &&
+              (isActivelyEditing ||
+                landingCopy.hero.headline.trim().length > 0 ||
+                landingCopy.hero.headlineHighlight.trim().length > 0) && (
                 <div className="mx-auto max-w-3xl px-5 sm:px-8 lg:px-10 text-center">
                   <h1 className="text-[clamp(1.9rem,4.5vw,3.75rem)] font-extrabold tracking-tight leading-[1.08] text-balance">
-                    <span className="block text-[#F5F6F8]">
-                      <EditorialInlineText
-                        segments={tokenizeEditorialEmphasis(
-                          landingCopy.hero.headline,
-                          HERO_EDITORIAL_PRESET.headlineEmphasis
-                        )}
-                        theme="dark"
-                      />
-                    </span>
-                    <span
-                      data-palette-accent="true"
-                      className="mt-2 sm:mt-2.5 block text-[#C8F542]"
-                    >
-                      <EditorialInlineText
-                        segments={tokenizeEditorialEmphasis(
-                          landingCopy.hero.headlineHighlight,
-                          HERO_EDITORIAL_PRESET.headlineEmphasis
-                        )}
-                        theme="dark"
-                      />
-                    </span>
+                    {(isActivelyEditing ||
+                      landingCopy.hero.headline.trim().length > 0) && (
+                      <span className="block text-[#F5F6F8]">
+                        <EditableRichText
+                          fieldKey="hero_headline"
+                          value={landingCopy.hero.headline}
+                          as="span"
+                          label="Hero Headline Line 1"
+                          accentClassName="text-[#C8F542]"
+                          renderReadContent={(txt, defaultNode) => {
+                            if (
+                              /[*_={]/.test(txt) ||
+                              ve.activeTextStyles.hero_headline
+                            ) {
+                              return defaultNode;
+                            }
+                            return (
+                              <EditorialInlineText
+                                segments={tokenizeEditorialEmphasis(
+                                  txt,
+                                  HERO_EDITORIAL_PRESET.headlineEmphasis
+                                )}
+                                theme="dark"
+                              />
+                            );
+                          }}
+                        />
+                      </span>
+                    )}
+                    {(isActivelyEditing ||
+                      landingCopy.hero.headlineHighlight.trim().length > 0) && (
+                      <span
+                        data-palette-accent="true"
+                        className="mt-2 sm:mt-2.5 block text-[#C8F542]"
+                      >
+                        <EditableRichText
+                          fieldKey="hero_headline_highlight"
+                          value={landingCopy.hero.headlineHighlight}
+                          as="span"
+                          label="Hero Highlight Line 2"
+                          accentClassName="text-[#C8F542]"
+                          renderReadContent={(txt, defaultNode) => {
+                            if (
+                              /[*_={]/.test(txt) ||
+                              ve.activeTextStyles.hero_headline_highlight
+                            ) {
+                              return defaultNode;
+                            }
+                            return (
+                              <EditorialInlineText
+                                segments={tokenizeEditorialEmphasis(
+                                  txt,
+                                  HERO_EDITORIAL_PRESET.headlineEmphasis
+                                )}
+                                theme="dark"
+                              />
+                            );
+                          }}
+                        />
+                      </span>
+                    )}
                   </h1>
                 </div>
               )}
 
-              {/* 2. Dynamic Cloudinary Hero Video Container */}
-              {!hidden.has('video') && (
-                <div className="mt-5 sm:mt-8 w-full px-0 sm:mx-auto sm:max-w-5xl sm:px-8 lg:px-10">
-                  <MediaContainer
-                    slotId="hero-primary-video"
-                    assignment={
-                      publicAssignments['hero-primary-video'] ||
-                      DEFAULT_HERO_VIDEO_RECORD
-                    }
-                    posterAssignment={publicAssignments['hero-poster-image']}
-                    label={HERO_COPY.videoPlaceholderLabel}
-                    specification={HERO_COPY.videoPlaceholderSpec}
-                    aspectRatio="16:9"
-                    mediaType="video"
-                    accent="lime"
-                    edgeToEdgeMobile={true}
-                    allowSoundOnEntry={true}
-                    blendEdges={true}
-                    priority="high"
-                    annotation="Upload or replace Hero Video & Poster in Admin Dashboard"
-                  />
-                </div>
-              )}
-
-              {/* 3. Hero Supporting Editorial Statements, Offer Card, and Main CTA */}
-              <div className="mt-7 sm:mt-10 mx-auto max-w-2xl px-5 sm:px-8 text-center">
-                {!hidden.has('subheadline') && (
-                  <div id="hero-supporting-copy">
-                    <EditorialStatementStream
-                      statements={composeEditorialStatements(
-                        landingCopy.hero.subheadline,
-                        {
-                          idPrefix: 'hero-sub',
-                          emphasisRules: HERO_EDITORIAL_PRESET.emphasisRules,
-                          curatedOverrides:
-                            HERO_EDITORIAL_PRESET.curatedOverrides,
-                        }
-                      )}
-                      theme="dark"
-                      size="lg"
-                      align="center"
-                    />
-                  </div>
-                )}
-
-                {!hidden.has('offerCard') && showOfferContent && (
-                  <div
-                    id="hero-special-offer-card"
-                    data-offer-state={heroOffer.offerState}
-                    data-expired={heroOffer.isExpired ? 'true' : 'false'}
-                    className={`mt-6 sm:mt-8 mx-auto max-w-lg rounded-2xl border bg-[#202127] px-5 py-5 sm:px-7 sm:py-6 shadow-[0_18px_52px_rgba(0,0,0,0.48)] text-center transition-colors ${
-                      heroOffer.isExpired
-                        ? 'border-red-500/45'
-                        : 'border-[#C8F542]/40'
-                    }`}
-                  >
-                    <div className="flex flex-col items-center space-y-2">
-                      {showOfferBadge && (
-                        <p
-                          id="hero-offer-badge"
-                          className={`text-[11px] sm:text-xs font-mono-num font-bold uppercase tracking-[0.18em] ${
-                            heroOffer.isExpired
-                              ? 'text-red-400'
-                              : 'text-[#C8F542]'
-                          }`}
-                        >
-                          {landingCopy.hero.offerBadgeOverride ||
-                            heroOffer.offerBadgeLabel}
-                        </p>
-                      )}
-
-                      {showPriceBox && (
-                        <>
-                          <div className="pt-0.5 flex flex-wrap items-baseline justify-center gap-3">
-                            <span
-                              id="hero-active-price"
-                              className={`font-mono-num text-4xl sm:text-5xl font-extrabold tracking-tight ${
-                                heroOffer.isExpired
-                                  ? 'text-white'
-                                  : 'text-[#C8F542]'
-                              }`}
-                            >
-                              {heroOffer.formattedActivePrice}
-                            </span>
-                            {heroOffer.showReferencePrice &&
-                              heroOffer.formattedReferencePrice && (
-                                <span
-                                  id="hero-reference-price"
-                                  className="text-sm sm:text-base text-[#A5A5A5]"
-                                >
-                                  Regular price:{' '}
-                                  <span className="font-mono-num line-through decoration-[#A5A5A5]/85">
-                                    {heroOffer.formattedReferencePrice}
-                                  </span>
-                                </span>
-                              )}
-                          </div>
-
-                          <p
-                            id="hero-payment-terms"
-                            className="text-xs sm:text-sm font-medium text-white/90"
-                          >
-                            {landingCopy.hero.paymentTermsOverride ||
-                              heroOffer.paymentTermsCopy}
-                          </p>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {!hidden.has('cta') && (
-                  <div className="mt-5 sm:mt-6 flex flex-col items-center">
-                    <a
-                      id="hero-whatsapp-cta"
-                      href={heroOffer.whatsAppUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="hero-cta-pulse inline-flex w-full sm:w-auto sm:min-w-[360px] items-center justify-center min-h-[56px] rounded-xl bg-[#C8F542] px-8 py-4 text-sm sm:text-base font-extrabold tracking-wide text-[#101114] hover:bg-[#d4f862] cursor-pointer shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542]"
-                    >
-                      <span>
-                        {landingCopy.hero.ctaOverride || heroOffer.ctaButtonText}
-                      </span>
-                    </a>
-                  </div>
-                )}
+            {/* 2. Dynamic Cloudinary Hero Video Container */}
+            {!hidden.has('video') && (
+              <div className="mt-5 sm:mt-8 w-full px-0 sm:mx-auto sm:max-w-5xl sm:px-8 lg:px-10">
+                <MediaContainer
+                  slotId="hero-primary-video"
+                  assignment={
+                    activeAssignments['hero-primary-video'] ||
+                    DEFAULT_HERO_VIDEO_RECORD
+                  }
+                  posterAssignment={activeAssignments['hero-poster-image']}
+                  label={HERO_COPY.videoPlaceholderLabel}
+                  specification={HERO_COPY.videoPlaceholderSpec}
+                  aspectRatio="16:9"
+                  mediaType="video"
+                  accent="lime"
+                  edgeToEdgeMobile={true}
+                  allowSoundOnEntry={true}
+                  blendEdges={true}
+                  priority="high"
+                  annotation="Click in Visual Edit Mode to replace or adjust Hero Video & Poster"
+                />
               </div>
+            )}
 
-              {bottomBlocks && (
-                <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mt-10 sm:mt-12">
-                  {bottomBlocks}
+            {/* 3. Hero Supporting Editorial Statements, Offer Card, and Main CTA */}
+            <div className="mt-7 sm:mt-10 mx-auto max-w-2xl px-5 sm:px-8 text-center">
+              {!hidden.has('subheadline') &&
+                (isActivelyEditing ||
+                  landingCopy.hero.subheadline.trim().length > 0) && (
+                  <div id="hero-supporting-copy">
+                    {useEditableHeroSub ? (
+                      <EditableRichText
+                        fieldKey="hero_subheadline"
+                        value={landingCopy.hero.subheadline}
+                        as="p"
+                        label="Hero Supporting Copy"
+                        className="text-[17px] sm:text-[19px] lg:text-[21px] text-[#C8D0E4] leading-[1.62] text-balance"
+                        onAddParagraphAfter={() =>
+                          ve.addInlineParagraphBlock(
+                            'hero',
+                            'hero-after-subheadline',
+                            ''
+                          )
+                        }
+                      />
+                    ) : (
+                      <EditorialStatementStream
+                        statements={composeEditorialStatements(
+                          landingCopy.hero.subheadline,
+                          {
+                            idPrefix: 'hero-sub',
+                            emphasisRules: HERO_EDITORIAL_PRESET.emphasisRules,
+                            curatedOverrides:
+                              HERO_EDITORIAL_PRESET.curatedOverrides,
+                          }
+                        )}
+                        theme="dark"
+                        size="lg"
+                        align="center"
+                      />
+                    )}
+                  </div>
+                )}
+
+              <InlineBlocksAnchor
+                section={sec}
+                afterElementId="hero-after-subheadline"
+                whatsAppUrl={whatsAppUrl}
+                offer={heroOffer}
+                deadlineMs={visitorExpiryTimestampMs}
+                serverClockOffsetMs={serverClockOffsetMs}
+                onOpenRecoveryModal={handleOpenRecoveryModal}
+              />
+
+              {!hidden.has('cta') && (
+                <div className="mt-7 sm:mt-9 flex flex-col items-center">
+                  <a
+                    id="hero-whatsapp-cta"
+                    href={heroOffer.whatsAppUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => {
+                      if (isActivelyEditing) e.preventDefault();
+                    }}
+                    className="hero-cta-pulse inline-flex w-full sm:w-auto sm:min-w-[360px] items-center justify-center min-h-[56px] rounded-xl bg-[#C8F542] px-8 py-4 text-sm sm:text-base font-extrabold tracking-wide text-[#101114] hover:bg-[#d4f862] cursor-pointer shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542]"
+                  >
+                    <EditableRichText
+                      fieldKey="hero_cta_override"
+                      value={
+                        landingCopy.hero.ctaOverride || heroOffer.ctaButtonText
+                      }
+                      as="span"
+                      label="Hero CTA Button Label"
+                      multiline={false}
+                      insideInteractive
+                    />
+                  </a>
                 </div>
               )}
-            </section>
+            </div>
+
+            {bottomBlocks && (
+              <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mt-10 sm:mt-12">
+                {bottomBlocks}
+              </div>
+            )}
+          </section>
         );
       }
 
       case 'ai-visual-showcase':
         return (
           <Suspense
-            key={sec.sectionId}
             fallback={
               <section
                 id="ai-visual-showcase"
@@ -1616,7 +2073,8 @@ export default function App() {
             }
           >
             <AiVisualShowcaseSection
-              assignments={publicAssignments}
+              salesLetter={activeSection2}
+              assignments={activeAssignments}
               dynamicCreationRecords={dynamicCreationRecords}
               copy={landingCopy.proof.aiCreations}
               sectionConfig={sec}
@@ -1628,256 +2086,24 @@ export default function App() {
 
       case 'the-problem':
         return (
-          <section
-            key={sec.sectionId}
-            id="the-problem"
-            data-section-id="the-problem"
-            data-palette-custom={isPaletteCustom ? 'true' : undefined}
-            style={paletteStyle as React.CSSProperties | undefined}
-            className={`scroll-mt-16 sm:scroll-mt-20 py-16 sm:py-24 bg-[#0C0E1B] border-b border-[#F5F6F8]/10 ${paddingClass}`}
-          >
-            {topBlocks && (
-              <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mb-8 sm:mb-10">
-                {topBlocks}
-              </div>
-            )}
-            <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10">
-              {(!hidden.has('header') || !hidden.has('introParagraphs')) && (
-                <EditorialSalesText
-                  kicker={!hidden.has('header') ? landingCopy.problem.kicker : undefined}
-                  headline={!hidden.has('header') ? landingCopy.problem.headline : undefined}
-                  headlineEmphasis={PROBLEM_EDITORIAL_PRESET.headlineEmphasis}
-                  paragraphs={
-                    !hidden.has('introParagraphs')
-                      ? landingCopy.problem.introParagraphs
-                      : undefined
-                  }
-                  emphasisRules={PROBLEM_EDITORIAL_PRESET.emphasisRules}
-                  curatedOverrides={PROBLEM_EDITORIAL_PRESET.curatedOverrides}
-                  theme="dark"
-                  scale="section"
-                  statementSize="lg"
-                  align="center"
-                  idPrefix="problem-intro"
-                  className="mb-2 sm:mb-4"
-                />
-              )}
-
-              {!hidden.has('roadblocksGrid') && (
-                <div
-                  id="problem-roadblocks-grid"
-                  className="mt-10 sm:mt-12 grid grid-cols-1 md:grid-cols-2 gap-6 overflow-x-hidden"
-                >
-                  {landingCopy.problem.points.map((point) => {
-                    const roadblockAssignment = resolveSlotAssignment(
-                      point.slotId,
-                      point.fallbackSlotId
-                    );
-                    return (
-                      <RoadblockBackgroundCard
-                        key={point.id}
-                        point={point}
-                        assignment={roadblockAssignment}
-                      />
-                    );
-                  })}
-                </div>
-              )}
-
-              {!hidden.has('ownerBrand') && (() => {
-                const brandImageDefs = [
-                  {
-                    slotId: 'owner-brand-image' as const,
-                    defaultOrder: 7,
-                    isOptional: false,
-                    label: 'Owner & Brand Behind Weekly AI Tools',
-                    specification:
-                      'Upload the primary image introducing the founder and brand behind this platform in Admin Dashboard',
-                    annotation:
-                      'Upload Brand / Owner Image 1 under Problem Section in Admin',
-                  },
-                  {
-                    slotId: 'owner-brand-image-2' as const,
-                    defaultOrder: 8,
-                    isOptional: true,
-                    label: 'Brand Work & Highlights Showcase',
-                    specification:
-                      'Upload a second image showing the brand, studio, or highlights in Admin Dashboard',
-                    annotation:
-                      'Upload Brand / Owner Image 2 under Problem Section in Admin',
-                  },
-                ].sort(
-                  (a, b) =>
-                    (publicAssignments[a.slotId]?.displayOrder ?? a.defaultOrder) -
-                    (publicAssignments[b.slotId]?.displayOrder ?? b.defaultOrder)
-                );
-
-                const displayedBrandSlots = selectDisplayedBrandSlots(
-                  brandImageDefs,
-                  publicAssignments,
-                  assignmentsLoaded
-                );
-
-                const hasTwoBrandSlots = displayedBrandSlots.length >= 2;
-                const hasAnyBrandSlot = displayedBrandSlots.length > 0;
-
-                return (
-                  <div
-                    id="problem-owner-brand"
-                    data-slot-id="owner-brand-image"
-                    className="mt-12 sm:mt-16 pt-10 sm:pt-14 border-t border-[#F5F6F8]/10"
-                  >
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
-                      {hasAnyBrandSlot && (
-                        <div
-                          className={
-                            hasTwoBrandSlots
-                              ? 'lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-4 items-start'
-                              : 'lg:col-span-5'
-                          }
-                        >
-                          {displayedBrandSlots.map((item) => (
-                            <MediaContainer
-                              key={item.slotId}
-                              slotId={item.slotId}
-                              assignment={publicAssignments[item.slotId]}
-                              label={item.label}
-                              specification={item.specification}
-                              aspectRatio="4:3"
-                              mediaType="capture"
-                              accent="lime"
-                              annotation={item.annotation}
-                            />
-                          ))}
-                        </div>
-                      )}
-
-                      <div
-                        className={
-                          !hasAnyBrandSlot
-                            ? 'lg:col-span-12 flex flex-col justify-center'
-                            : hasTwoBrandSlots
-                            ? 'lg:col-span-6 flex flex-col justify-center'
-                            : 'lg:col-span-7 flex flex-col justify-center'
-                        }
-                      >
-                        <p className="text-xs font-mono-num uppercase tracking-[0.18em] text-[#C8F542]">
-                          {landingCopy.problem.owner.eyebrow}
-                        </p>
-                        <h3 className="mt-3 text-2xl sm:text-3xl font-extrabold tracking-tight text-[#F5F6F8] leading-[1.18] text-balance">
-                          {landingCopy.problem.owner.headline}
-                        </h3>
-                        {landingCopy.problem.owner.nameRole && (
-                          <p className="mt-2 text-xs sm:text-sm font-mono-num text-[#9BA3B8]">
-                            {landingCopy.problem.owner.nameRole}
-                          </p>
-                        )}
-                        {landingCopy.problem.owner.story && (
-                          <p className="mt-4 text-sm sm:text-base text-[#E2E6F2] leading-relaxed">
-                            {landingCopy.problem.owner.story}
-                          </p>
-                        )}
-                        {landingCopy.problem.owner.achievements.length > 0 && (
-                          <ul className="mt-6 space-y-3 border-t border-[#F5F6F8]/10 pt-5">
-                            {landingCopy.problem.owner.achievements.map(
-                              (item, idx) => (
-                                <li
-                                  key={`${idx}-${item}`}
-                                  className="flex items-start gap-3 text-sm sm:text-[15px] text-[#B8C0D6] leading-relaxed"
-                                >
-                                  <Check
-                                    className="w-4 h-4 text-[#C8F542] shrink-0 mt-1"
-                                    aria-hidden="true"
-                                  />
-                                  <span>{item}</span>
-                                </li>
-                              )
-                            )}
-                          </ul>
-                        )}
-
-                        <div
-                          id="owner-achievement-highlights"
-                          className="mt-6 sm:mt-8 grid grid-cols-2 gap-3 sm:gap-5"
-                        >
-                          <UploadableMediaCard
-                            slotId="owner-highlight-image-1"
-                            assignment={publicAssignments['owner-highlight-image-1']}
-                            emptyTitle="Highlight Image 01"
-                            emptySubtitle="Upload in Admin"
-                            theme="dark"
-                            aspectClass="aspect-[4/3]"
-                            containerClassName="rounded-xl"
-                            sizes="(max-width: 768px) 46vw, 320px"
-                          />
-                          <UploadableMediaCard
-                            slotId="owner-highlight-image-2"
-                            assignment={publicAssignments['owner-highlight-image-2']}
-                            emptyTitle="Highlight Image 02"
-                            emptySubtitle="Upload in Admin"
-                            theme="dark"
-                            aspectClass="aspect-[4/3]"
-                            containerClassName="rounded-xl"
-                            sizes="(max-width: 768px) 46vw, 320px"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {!hidden.has('closingBanner') && (
-                <div className="mt-12 sm:mt-16 rounded-2xl bg-[#161A2E]/75 border border-[#C8F542]/30 px-6 py-8 sm:px-10 sm:py-10 text-center">
-                  <div className="mx-auto max-w-xl sm:max-w-2xl space-y-4">
-                    <EditorialStatementStream
-                      statements={composeEditorialStatements(
-                        landingCopy.problem.closingStatement,
-                        {
-                          idPrefix: 'problem-closing',
-                          emphasisRules: PROBLEM_EDITORIAL_PRESET.emphasisRules,
-                          curatedOverrides:
-                            PROBLEM_EDITORIAL_PRESET.curatedOverrides,
-                        }
-                      )}
-                      theme="dark"
-                      size="lg"
-                      align="center"
-                    />
-                    <p
-                      data-palette-accent="true"
-                      className="text-base sm:text-lg font-bold text-[#C8F542] text-balance"
-                    >
-                      {landingCopy.problem.closingSubtext}
-                    </p>
-                    <div className="pt-2 flex justify-center">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          scrollToSection('introducing-weekly-ai-tools')
-                        }
-                        className="inline-flex items-center gap-2 rounded-xl bg-[#C8F542] px-5 py-3 text-xs sm:text-sm font-extrabold text-[#101323] hover:bg-[#d4f862] transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        <span>{landingCopy.problem.closingButtonLabel}</span>
-                        <ArrowDown className="w-4 h-4" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-            {bottomBlocks && (
-              <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mt-10 sm:mt-12">
-                {bottomBlocks}
-              </div>
-            )}
-          </section>
+          <ProblemSectionEditorial
+            section={sec}
+            landingCopy={landingCopy}
+            activeAssignments={activeAssignments}
+            assignmentsLoaded={assignmentsLoaded}
+            resolveSlotAssignment={resolveSlotAssignment}
+            scrollToSection={scrollToSection}
+            whatsAppUrl={whatsAppUrl}
+            offer={heroOffer}
+            deadlineMs={visitorExpiryTimestampMs}
+            serverClockOffsetMs={serverClockOffsetMs}
+            onOpenRecoveryModal={handleOpenRecoveryModal}
+          />
         );
 
       case 'introducing-weekly-ai-tools':
         return (
           <Suspense
-            key={sec.sectionId}
             fallback={
               <section
                 id="introducing-weekly-ai-tools"
@@ -1888,7 +2114,7 @@ export default function App() {
             }
           >
             <IntroducingSection
-              assignments={publicAssignments}
+              assignments={activeAssignments}
               whatsAppUrl={whatsAppUrl}
               copy={landingCopy.introducing}
               sectionConfig={sec}
@@ -1901,21 +2127,23 @@ export default function App() {
       case 'the-solution':
         return (
           <SolutionSection
-            key={sec.sectionId}
-            assignments={publicAssignments}
+            assignments={activeAssignments}
             whatsAppUrl={whatsAppUrl}
             formattedActivePrice={formattedPrice}
             copy={landingCopy.solution}
             sectionConfig={sec}
             topBlocks={topBlocks}
             bottomBlocks={bottomBlocks}
+            offer={heroOffer}
+            deadlineMs={visitorExpiryTimestampMs}
+            serverClockOffsetMs={serverClockOffsetMs}
+            onOpenRecoveryModal={handleOpenRecoveryModal}
           />
         );
 
       case 'student-creations':
         return (
           <Suspense
-            key={sec.sectionId}
             fallback={
               <section
                 id="student-creations"
@@ -1926,12 +2154,17 @@ export default function App() {
             }
           >
             <StudentCreationsSection
-              assignments={publicAssignments}
+              assignments={activeAssignments}
               dynamicStudentCreationRecords={dynamicStudentCreationRecords}
               copy={landingCopy.studentCreations}
               sectionConfig={sec}
               topBlocks={topBlocks}
               bottomBlocks={bottomBlocks}
+              whatsAppUrl={whatsAppUrl}
+              offer={heroOffer}
+              deadlineMs={visitorExpiryTimestampMs}
+              serverClockOffsetMs={serverClockOffsetMs}
+              onOpenRecoveryModal={handleOpenRecoveryModal}
             />
           </Suspense>
         );
@@ -1939,7 +2172,6 @@ export default function App() {
       case 'student-testimonials':
         return (
           <Suspense
-            key={sec.sectionId}
             fallback={
               <section
                 id="student-testimonials"
@@ -1950,12 +2182,17 @@ export default function App() {
             }
           >
             <StudentTestimonialsSection
-              assignments={publicAssignments}
+              assignments={activeAssignments}
               dynamicFeedbackRecords={dynamicFeedbackRecords}
               copy={landingCopy.proof.studentFeedback}
               sectionConfig={sec}
               topBlocks={topBlocks}
               bottomBlocks={bottomBlocks}
+              whatsAppUrl={whatsAppUrl}
+              offer={heroOffer}
+              deadlineMs={visitorExpiryTimestampMs}
+              serverClockOffsetMs={serverClockOffsetMs}
+              onOpenRecoveryModal={handleOpenRecoveryModal}
             />
           </Suspense>
         );
@@ -1963,7 +2200,6 @@ export default function App() {
       case 'telegram-community-proof':
         return (
           <Suspense
-            key={sec.sectionId}
             fallback={
               <section
                 id="telegram-community-proof"
@@ -1974,12 +2210,17 @@ export default function App() {
             }
           >
             <TelegramCommunityProofSection
-              assignments={publicAssignments}
+              assignments={activeAssignments}
               dynamicScreenshotRecords={dynamicScreenshotRecords}
               copy={landingCopy.proof.telegramScreenshots}
               sectionConfig={sec}
               topBlocks={topBlocks}
               bottomBlocks={bottomBlocks}
+              whatsAppUrl={whatsAppUrl}
+              offer={heroOffer}
+              deadlineMs={visitorExpiryTimestampMs}
+              serverClockOffsetMs={serverClockOffsetMs}
+              onOpenRecoveryModal={handleOpenRecoveryModal}
             />
           </Suspense>
         );
@@ -1987,7 +2228,6 @@ export default function App() {
       case 'who-its-for':
         return (
           <Suspense
-            key={sec.sectionId}
             fallback={
               <section
                 id="who-its-for"
@@ -2003,6 +2243,10 @@ export default function App() {
               sectionConfig={sec}
               topBlocks={topBlocks}
               bottomBlocks={bottomBlocks}
+              offer={heroOffer}
+              deadlineMs={visitorExpiryTimestampMs}
+              serverClockOffsetMs={serverClockOffsetMs}
+              onOpenRecoveryModal={handleOpenRecoveryModal}
             />
           </Suspense>
         );
@@ -2010,7 +2254,6 @@ export default function App() {
       case 'what-members-receive':
         return (
           <Suspense
-            key={sec.sectionId}
             fallback={
               <section
                 id="what-members-receive"
@@ -2025,6 +2268,11 @@ export default function App() {
               sectionConfig={sec}
               topBlocks={topBlocks}
               bottomBlocks={bottomBlocks}
+              whatsAppUrl={whatsAppUrl}
+              offer={heroOffer}
+              deadlineMs={visitorExpiryTimestampMs}
+              serverClockOffsetMs={serverClockOffsetMs}
+              onOpenRecoveryModal={handleOpenRecoveryModal}
             />
           </Suspense>
         );
@@ -2032,7 +2280,6 @@ export default function App() {
       case 'pricing-and-offer':
         return (
           <Suspense
-            key={sec.sectionId}
             fallback={
               <section
                 id="pricing-and-offer"
@@ -2058,7 +2305,6 @@ export default function App() {
       case 'faq':
         return (
           <section
-            key={sec.sectionId}
             id="faq"
             data-section-id="faq"
             data-palette-custom={isPaletteCustom ? 'true' : undefined}
@@ -2071,19 +2317,36 @@ export default function App() {
               </div>
             )}
             <div className="mx-auto max-w-4xl px-5 sm:px-8 lg:px-10">
-              {!hidden.has('header') && (
-                <div className="max-w-2xl mb-10">
-                  <p className="text-xs font-mono-num uppercase tracking-wider text-[#C8F542]">
-                    {landingCopy.faq.kicker}
-                  </p>
-                  <h2 className="mt-3 text-2xl sm:text-4xl font-extrabold tracking-tight text-[#F5F6F8]">
-                    {landingCopy.faq.headline}
-                  </h2>
-                  <p className="mt-3 text-base text-[#9BA3B8]">
-                    {landingCopy.faq.subheadline}
-                  </p>
-                </div>
-              )}
+              {!hidden.has('header') &&
+                (isActivelyEditing ||
+                  landingCopy.faq.kicker.trim().length > 0 ||
+                  landingCopy.faq.headline.trim().length > 0 ||
+                  landingCopy.faq.subheadline.trim().length > 0) && (
+                  <div className="max-w-2xl mb-10">
+                    <EditableRichText
+                      fieldKey="faq_kicker"
+                      value={landingCopy.faq.kicker}
+                      as="p"
+                      label="FAQ Kicker"
+                      multiline={false}
+                      className="text-xs font-mono-num uppercase tracking-wider text-[#C8F542]"
+                    />
+                    <EditableRichText
+                      fieldKey="faq_headline"
+                      value={landingCopy.faq.headline}
+                      as="h2"
+                      label="FAQ Headline"
+                      className="mt-3 text-2xl sm:text-4xl font-extrabold tracking-tight text-[#F5F6F8]"
+                    />
+                    <EditableRichText
+                      fieldKey="faq_subheadline"
+                      value={landingCopy.faq.subheadline}
+                      as="p"
+                      label="FAQ Subheadline"
+                      className="mt-3 text-base text-[#9BA3B8]"
+                    />
+                  </div>
+                )}
 
               {!hidden.has('items') && (
                 <div className="space-y-3.5">
@@ -2096,8 +2359,31 @@ export default function App() {
                       onToggle={handleToggleFaq}
                     />
                   ))}
+
+                  {isActivelyEditing && canAddMoreFaqs && (
+                    <div className="pt-2 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={handleAddFaqQuestion}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-[#C8F542]/50 bg-[#161A2E] px-4 py-2.5 text-xs font-bold text-[#C8F542] hover:bg-[#C8F542] hover:text-[#101323] transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Add FAQ Question</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
+
+              <InlineBlocksAnchor
+                section={sec}
+                afterElementId="faq-after-items"
+                whatsAppUrl={whatsAppUrl}
+                offer={heroOffer}
+                deadlineMs={visitorExpiryTimestampMs}
+                serverClockOffsetMs={serverClockOffsetMs}
+                onOpenRecoveryModal={handleOpenRecoveryModal}
+              />
             </div>
             {bottomBlocks && (
               <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mt-10 sm:mt-12">
@@ -2108,15 +2394,33 @@ export default function App() {
         );
 
       case 'final-cta': {
-        const showLeftCol =
-          !hidden.has('kicker') ||
-          !hidden.has('headline') ||
-          !hidden.has('subheadline') ||
-          !hidden.has('proofSummary');
-        const showRightCol = !hidden.has('cta');
+        const hasFinalLeftCopy =
+          (!hidden.has('kicker') &&
+            landingCopy.finalCta.kicker.trim().length > 0) ||
+          (!hidden.has('headline') &&
+            landingCopy.finalCta.headline.trim().length > 0) ||
+          (!hidden.has('subheadline') &&
+            landingCopy.finalCta.subheadline.trim().length > 0);
+        const hasLiveProofSummary =
+          !hidden.has('proofSummary') &&
+          (liveProofCounts.creations > 0 ||
+            liveProofCounts.testimonials > 0 ||
+            liveProofCounts.telegram > 0);
+        const showLeftCol = isActivelyEditing
+          ? !hidden.has('kicker') ||
+            !hidden.has('headline') ||
+            !hidden.has('subheadline') ||
+            !hidden.has('proofSummary')
+          : hasFinalLeftCopy || hasLiveProofSummary;
+        const hasFinalCtaBtn =
+          isActivelyEditing || landingCopy.finalCta.ctaLabel.trim().length > 0;
+        const hasFinalBelowNote =
+          isActivelyEditing ||
+          landingCopy.finalCta.belowCtaTemplate.trim().length > 0;
+        const showRightCol =
+          !hidden.has('cta') && (hasFinalCtaBtn || hasFinalBelowNote);
         return (
           <section
-            key={sec.sectionId}
             id="final-cta"
             data-section-id="final-cta"
             data-palette-custom={isPaletteCustom ? 'true' : undefined}
@@ -2149,9 +2453,11 @@ export default function App() {
                         }
                         paragraphs={
                           !hidden.has('subheadline')
-                            ? landingCopy.finalCta.subheadline
-                                .replace(/\{PRICE\}/g, 'today')
-                                .replace(/₦2,000/g, 'early access')
+                            ? isActivelyEditing
+                              ? landingCopy.finalCta.subheadline
+                              : landingCopy.finalCta.subheadline
+                                  .replace(/\{PRICE\}/g, 'today')
+                                  .replace(/₦2,000/g, 'early access')
                             : undefined
                         }
                         emphasisRules={FINAL_CTA_EDITORIAL_PRESET.emphasisRules}
@@ -2163,77 +2469,112 @@ export default function App() {
                         statementSize="lg"
                         align="center"
                         idPrefix="final-cta-copy"
+                        editableFields={{
+                          kickerKey: !hidden.has('kicker')
+                            ? 'final_cta_kicker'
+                            : undefined,
+                          headlineKey: !hidden.has('headline')
+                            ? 'final_cta_headline'
+                            : undefined,
+                          paragraphKeys: !hidden.has('subheadline')
+                            ? ['final_cta_subheadline']
+                            : undefined,
+                          sectionId: sec.sectionId,
+                        }}
                       />
 
-                      {!hidden.has('proofSummary') &&
-                        (liveProofCounts.creations > 0 ||
-                          liveProofCounts.testimonials > 0 ||
-                          liveProofCounts.telegram > 0) && (
-                          <div className="mt-7 pt-5 border-t border-white/10 flex flex-wrap justify-center gap-x-6 gap-y-2 text-xs font-mono-num text-[#C8F542]">
-                            {liveProofCounts.creations > 0 && (
-                              <a
-                                href="#student-creations"
-                                className="hover:underline"
-                              >
-                                {liveProofCounts.creations} Live Student{' '}
-                                {liveProofCounts.creations === 1
-                                  ? 'Creation'
-                                  : 'Creations'}
-                              </a>
-                            )}
-                            {liveProofCounts.testimonials > 0 && (
-                              <a
-                                href="#student-testimonials"
-                                className="hover:underline"
-                              >
-                                {liveProofCounts.testimonials} Published{' '}
-                                {liveProofCounts.testimonials === 1
-                                  ? 'Testimonial'
-                                  : 'Testimonials'}
-                              </a>
-                            )}
-                            {liveProofCounts.telegram > 0 && (
-                              <a
-                                href="#telegram-community-proof"
-                                className="hover:underline"
-                              >
-                                {liveProofCounts.telegram} Telegram{' '}
-                                {liveProofCounts.telegram === 1
-                                  ? 'Capture'
-                                  : 'Captures'}
-                              </a>
-                            )}
-                          </div>
-                        )}
+                      {hasLiveProofSummary && (
+                        <div className="mt-7 pt-5 border-t border-white/10 flex flex-wrap justify-center gap-x-6 gap-y-2 text-xs font-mono-num text-[#C8F542]">
+                          {liveProofCounts.creations > 0 && (
+                            <a
+                              href="#student-creations"
+                              className="hover:underline"
+                            >
+                              {liveProofCounts.creations} Live Student{' '}
+                              {liveProofCounts.creations === 1
+                                ? 'Creation'
+                                : 'Creations'}
+                            </a>
+                          )}
+                          {liveProofCounts.testimonials > 0 && (
+                            <a
+                              href="#student-testimonials"
+                              className="hover:underline"
+                            >
+                              {liveProofCounts.testimonials} Published{' '}
+                              {liveProofCounts.testimonials === 1
+                                ? 'Testimonial'
+                                : 'Testimonials'}
+                            </a>
+                          )}
+                          {liveProofCounts.telegram > 0 && (
+                            <a
+                              href="#telegram-community-proof"
+                              className="hover:underline"
+                            >
+                              {liveProofCounts.telegram} Telegram{' '}
+                              {liveProofCounts.telegram === 1
+                                ? 'Capture'
+                                : 'Captures'}
+                            </a>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
 
                   {showRightCol && (
                     <div className="mt-8 w-full max-w-sm mx-auto flex flex-col items-center gap-3">
-                      <a
-                        id="final-whatsapp-cta"
-                        href={whatsAppUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex w-full items-center justify-center gap-2.5 min-h-[54px] rounded-xl bg-[#C8F542] px-6 py-4 text-sm sm:text-base font-extrabold text-[#101323] hover:bg-[#d4f862] transition-colors cursor-pointer shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542] whitespace-nowrap"
-                      >
-                        <MessageSquare
-                          className="w-4 h-4 shrink-0"
-                          aria-hidden="true"
-                        />
-                        <span>GET ACCESS NOW</span>
-                        <ArrowUpRight
-                          className="w-4 h-4 shrink-0"
-                          aria-hidden="true"
-                        />
-                      </a>
-                      <p className="text-center text-xs font-mono-num text-[#9BA3B8]">
-                        Private Telegram channel access · One-time membership,
-                        no monthly renewal
-                      </p>
+                      {hasFinalCtaBtn && (
+                        <a
+                          id="final-whatsapp-cta"
+                          href={whatsAppUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => {
+                            if (isActivelyEditing) e.preventDefault();
+                          }}
+                          className="flex w-full items-center justify-center gap-2.5 min-h-[54px] rounded-xl bg-[#C8F542] px-6 py-4 text-sm sm:text-base font-extrabold text-[#101323] hover:bg-[#d4f862] transition-colors cursor-pointer shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542] whitespace-nowrap"
+                        >
+                          <MessageSquare
+                            className="w-4 h-4 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <EditableRichText
+                            fieldKey="final_cta_button"
+                            value={landingCopy.finalCta.ctaLabel}
+                            as="span"
+                            label="Final CTA Button Label"
+                            multiline={false}
+                            insideInteractive
+                          />
+                          <ArrowUpRight
+                            className="w-4 h-4 shrink-0"
+                            aria-hidden="true"
+                          />
+                        </a>
+                      )}
+                      <EditableRichText
+                        fieldKey="final_cta_below_note"
+                        value={landingCopy.finalCta.belowCtaTemplate}
+                        as="p"
+                        label="Final CTA Reassurance Note"
+                        multiline={false}
+                        className="text-center text-xs font-mono-num text-[#9BA3B8]"
+                      />
                     </div>
                   )}
                 </div>
+
+                <InlineBlocksAnchor
+                  section={sec}
+                  afterElementId="final-cta-after-card"
+                  whatsAppUrl={whatsAppUrl}
+                  offer={heroOffer}
+                  deadlineMs={visitorExpiryTimestampMs}
+                  serverClockOffsetMs={serverClockOffsetMs}
+                  onOpenRecoveryModal={handleOpenRecoveryModal}
+                />
               </div>
             </div>
             {bottomBlocks && (
@@ -2251,75 +2592,98 @@ export default function App() {
   };
 
   return (
-    <ErrorBoundary>
-      <div className="min-h-screen bg-[#101323] text-[#F5F6F8] flex flex-col">
-        {/* Top Navigation Bar */}
-        <Header
-          whatsAppUrl={whatsAppUrl}
-          formattedActivePrice={formattedPrice}
-          copy={visibleHeaderCopy}
-        />
+    <div
+      data-visual-editing={isActivelyEditing ? 'active' : 'off'}
+      className={`min-h-screen overflow-x-clip bg-[#101323] text-[#F5F6F8] flex flex-col ${
+        ve.isAdminEligible && ve.isEditMode && !ve.isPreviewMode
+          ? 'pt-[74px] sm:pt-12'
+          : ''
+      }`}
+    >
+      {/* Top Navigation Bar */}
+      <Header
+        whatsAppUrl={whatsAppUrl}
+        formattedActivePrice={formattedPrice}
+        copy={visibleHeaderCopy}
+      />
 
-        <main className="flex-1">
-          {visibleSections.map((sec) => renderPageSection(sec))}
-        </main>
+      <main className="flex-1">
+        {visibleSections.map((sec, idx) => (
+          <SectionArrangementWrapper
+            key={sec.sectionId}
+            section={sec}
+            index={idx}
+            total={visibleSections.length}
+          >
+            {renderPageSection(sec)}
+          </SectionArrangementWrapper>
+        ))}
+      </main>
 
-        {/* Introductory Offer Expired & One-Time Last Chance Recovery Modal (lazy-loaded on demand) */}
-        {recoveryModalOpen && heroOffer.canClaimRecovery && (
-          <Suspense fallback={null}>
-            <ExpiryRecoveryModal
-              isOpen={true}
-              formattedRegularPrice={heroOffer.formattedFuturePrice}
-              formattedIntroPrice={formatNairaPrice(
-                offerLifecycleMeta?.snapshotIntroPrice ??
-                  heroOfferConfig.introductoryPrice
-              )}
-              recoveryMinutes={heroOffer.recoveryDurationMinutes}
-              isClaiming={isClaimingRecovery}
-              errorMessage={recoveryErrorMessage}
-              onClaimRecovery={handleClaimRecovery}
-              onClose={handleDismissRecoveryModal}
-            />
-          </Suspense>
-        )}
-
-        {/* Server-Verified Checkout Pricing Enforcement Modal (lazy-loaded on demand) */}
-        {checkoutModal.status !== 'closed' && (
-          <Suspense fallback={null}>
-            <CheckoutVerificationModal
-              state={checkoutModal}
-              onClose={() => setCheckoutModal({ status: 'closed' })}
-              onConfirmStandardCheckout={(authorizedPrice, source) =>
-                handleInitiateCheckout(source, authorizedPrice)
-              }
-              onClaimRecoveryFromBlocked={() => {
-                setCheckoutModal({ status: 'closed' });
-                handleOpenRecoveryModal();
-              }}
-              onRetry={(source) => handleInitiateCheckout(source)}
-            />
-          </Suspense>
-        )}
-
-        {/* Floating Social-Proof Course Access Notification Toast (deferred chunk) */}
+      {/* Introductory Offer Expired & One-Time Last Chance Recovery Modal (lazy-loaded on demand) */}
+      {recoveryModalOpen && heroOffer.canClaimRecovery && (
         <Suspense fallback={null}>
-          <CourseAccessNotificationToast
-            config={courseNotificationsConfig}
-            paused={
-              (recoveryModalOpen && heroOffer.canClaimRecovery) ||
-              checkoutModal.status !== 'closed'
-            }
+          <ExpiryRecoveryModal
+            isOpen={true}
+            formattedRegularPrice={heroOffer.formattedFuturePrice}
+            formattedIntroPrice={formatNairaPrice(
+              offerLifecycleMeta?.snapshotIntroPrice ??
+                heroOfferConfig.introductoryPrice
+            )}
+            recoveryMinutes={heroOffer.recoveryDurationMinutes}
+            isClaiming={isClaimingRecovery}
+            errorMessage={recoveryErrorMessage}
+            onClaimRecovery={handleClaimRecovery}
+            onClose={handleDismissRecoveryModal}
           />
         </Suspense>
+      )}
 
-        {/* Minimal Footer with Protected Admin Portal Link */}
-        <Footer
-          onNavigateAdmin={handleNavigateAdmin}
-          formattedActivePrice={formattedPrice}
-          copy={landingCopy.footer}
-          navLinks={visibleHeaderCopy.navLinks}
+      {/* Server-Verified Checkout Pricing Enforcement Modal (lazy-loaded on demand) */}
+      {checkoutModal.status !== 'closed' && (
+        <Suspense fallback={null}>
+          <CheckoutVerificationModal
+            state={checkoutModal}
+            onClose={() => setCheckoutModal({ status: 'closed' })}
+            onConfirmStandardCheckout={(authorizedPrice, source) =>
+              handleInitiateCheckout(source, authorizedPrice)
+            }
+            onClaimRecoveryFromBlocked={() => {
+              setCheckoutModal({ status: 'closed' });
+              handleOpenRecoveryModal();
+            }}
+            onRetry={(source) => handleInitiateCheckout(source)}
+          />
+        </Suspense>
+      )}
+
+      {/* Floating Social-Proof Course Access Notification Toast (deferred chunk) */}
+      <Suspense fallback={null}>
+        <CourseAccessNotificationToast
+          config={courseNotificationsConfig}
+          paused={
+            isActivelyEditing ||
+            (recoveryModalOpen && heroOffer.canClaimRecovery) ||
+            checkoutModal.status !== 'closed'
+          }
         />
-      </div>
-    </ErrorBoundary>
+      </Suspense>
+
+      {/* Minimal Footer with Protected Admin Portal Link */}
+      <Footer
+        onNavigateAdmin={handleNavigateAdmin}
+        formattedActivePrice={formattedPrice}
+        copy={landingCopy.footer}
+        navLinks={visibleHeaderCopy.navLinks}
+      />
+
+      {/* Admin Visual Website Editor Overlays — only loaded & rendered for authenticated admins */}
+      {ve.isAdminEligible && (
+        <Suspense fallback={null}>
+          <VisualEditorOverlayHost />
+        </Suspense>
+      )}
+    </div>
   );
-}
+};
+

@@ -127,7 +127,7 @@ export interface SectionSlotDefinition {
   expectedType: 'image' | 'video' | 'any';
   recommendedCategory: MediaCategory;
   defaultOrder: number;
-  aspectRatio: '16:9' | '4:3' | '1:1' | '9:16';
+  aspectRatio: 'auto' | '16:9' | '4:3' | '1:1' | '9:16';
   subGroup?: string;
   isDynamic?: boolean;
 }
@@ -276,22 +276,11 @@ export const LANDING_PAGE_MEDIA_SLOTS: SectionSlotDefinition[] = [
     slotId: 'owner-highlight-image-1',
     sectionId: 'the-problem',
     sectionName: 'Owner & Brand Introduction (Under Frustration Section)',
-    slotLabel: 'Below "Over 3,000 students..." Achievements — Image 1',
+    slotLabel: 'Wide Achievement Highlight Visual (Below "Over 3,000 students...")',
     expectedType: 'any',
     recommendedCategory: 'General Website Media',
     defaultOrder: 9,
-    aspectRatio: '4:3',
-    subGroup: 'Owner Achievements Highlights',
-  },
-  {
-    slotId: 'owner-highlight-image-2',
-    sectionId: 'the-problem',
-    sectionName: 'Owner & Brand Introduction (Under Frustration Section)',
-    slotLabel: 'Below "Over 3,000 students..." Achievements — Image 2',
-    expectedType: 'any',
-    recommendedCategory: 'General Website Media',
-    defaultOrder: 10,
-    aspectRatio: '4:3',
+    aspectRatio: '16:9',
     subGroup: 'Owner Achievements Highlights',
   },
 
@@ -376,28 +365,28 @@ export const LANDING_PAGE_MEDIA_SLOTS: SectionSlotDefinition[] = [
     subGroup: 'Smartphone Mockup Carousel',
   },
 
-  // 3B. Introducing Weekly AI Tools — Full-Width 2-Card Row Below "Searchable Telegram Archive"
+  // 3B. Introducing Weekly AI Tools — Before Proof & After Proof Student Screenshot Galleries
   {
     slotId: 'introducing-archive-image-1',
     sectionId: 'introducing-weekly-ai-tools',
     sectionName: 'Introducing Weekly AI Tools',
-    slotLabel: 'Under Searchable Telegram Archive — Full-Width Card 1 (Left)',
+    slotLabel: 'Before Proof 01 (Student Screenshot)',
     expectedType: 'any',
-    recommendedCategory: 'Telegram Screenshots',
+    recommendedCategory: 'Student Creations',
     defaultOrder: 1,
-    aspectRatio: '16:9',
-    subGroup: 'Searchable Telegram Archive Visuals',
+    aspectRatio: 'auto',
+    subGroup: 'Before Proof',
   },
   {
     slotId: 'introducing-archive-image-2',
     sectionId: 'introducing-weekly-ai-tools',
     sectionName: 'Introducing Weekly AI Tools',
-    slotLabel: 'Under Searchable Telegram Archive — Full-Width Card 2 (Right)',
+    slotLabel: 'After Proof 01 (Student Result)',
     expectedType: 'any',
-    recommendedCategory: 'Telegram Screenshots',
-    defaultOrder: 2,
-    aspectRatio: '16:9',
-    subGroup: 'Searchable Telegram Archive Visuals',
+    recommendedCategory: 'Student Creations',
+    defaultOrder: 1,
+    aspectRatio: 'auto',
+    subGroup: 'After Proof',
   },
 
   // 4. AI Resource Showcase (4 playable video/media categories)
@@ -707,6 +696,7 @@ export function getDedicatedNavTabForSection(
     case 'ai-discovery-showcase':
       return 'problem-section';
     case 'membership-introduction':
+    case 'introducing-weekly-ai-tools':
     case 'resource-showcase':
     case 'inside-telegram-membership':
       return 'solution-section';
@@ -756,6 +746,15 @@ export function mergeCanonicalAndDynamicSlots(
       } else if (record.slotId.startsWith('proof-telegram-screenshot-')) {
         aspectRatio = '16:9';
         subGroup = 'Telegram Resource Screenshots';
+      } else if (record.slotId.startsWith('introducing-archive-card-')) {
+        aspectRatio = '16:9';
+        subGroup = 'Before & After Skill Comparison';
+      } else if (record.slotId.startsWith('introducing-archive-pair-')) {
+        aspectRatio = '4:3';
+        subGroup = 'Before & After Skill Comparison';
+      } else if (record.slotId.startsWith('owner-highlight-')) {
+        aspectRatio = '16:9';
+        subGroup = 'Owner Achievements Highlights';
       }
 
       merged.push({
@@ -786,6 +785,8 @@ export function mergeCanonicalAndDynamicSlots(
  */
 export function buildDynamicSlotDefinition(
   targetGroup:
+    | 'owner-highlight'
+    | 'introducing-comparison'
     | 'mockup-carousel'
     | 'inside-gallery'
     | 'proof-feedback'
@@ -797,6 +798,52 @@ export function buildDynamicSlotDefinition(
   const uniqueSuffix = `${Date.now().toString(36).slice(-5)}${Math.random()
     .toString(36)
     .slice(2, 5)}`;
+
+  if (targetGroup === 'owner-highlight') {
+    const groupSlots = existingSlots.filter((s) =>
+      s.slotId.startsWith('owner-highlight-')
+    );
+    const count = groupSlots.length + 1;
+    const maxOrder = groupSlots.reduce(
+      (max, s) => Math.max(max, s.defaultOrder || 0),
+      9
+    );
+    return {
+      slotId: `owner-highlight-extra-${count}-${uniqueSuffix}`,
+      sectionId: 'the-problem',
+      sectionName: 'Owner & Brand Introduction (Under Frustration Section)',
+      slotLabel: `Wide Achievement Highlight Visual ${count} (Below "Over 3,000 students...")`,
+      expectedType: 'any',
+      recommendedCategory: 'General Website Media',
+      defaultOrder: Math.max(9 + count, maxOrder + 1),
+      aspectRatio: '16:9',
+      subGroup: 'Owner Achievements Highlights',
+      isDynamic: true,
+    };
+  }
+
+  if (targetGroup === 'introducing-comparison') {
+    const groupSlots = existingSlots.filter((s) =>
+      s.slotId.startsWith('introducing-archive-')
+    );
+    const count = groupSlots.length + 1;
+    const maxOrder = groupSlots.reduce(
+      (max, s) => Math.max(max, s.defaultOrder || 0),
+      1
+    );
+    return {
+      slotId: `introducing-archive-card-${count}-${uniqueSuffix}`,
+      sectionId: 'introducing-weekly-ai-tools',
+      sectionName: 'Introducing Weekly AI Tools',
+      slotLabel: `Before & After Comparison Visual ${count}`,
+      expectedType: 'any',
+      recommendedCategory: 'Student Creations',
+      defaultOrder: Math.max(count, maxOrder + 1),
+      aspectRatio: '16:9',
+      subGroup: 'Before & After Skill Comparison',
+      isDynamic: true,
+    };
+  }
 
   if (targetGroup === 'mockup-carousel') {
     const groupSlots = existingSlots.filter(
@@ -946,6 +993,8 @@ export function planBatchSlotAssignments(
   selectedAssets: MediaAssetRecord[],
   currentAssignments: Record<string, SectionAssignmentRecord>,
   dynamicGroupIfOverflow?:
+    | 'owner-highlight'
+    | 'introducing-comparison'
     | 'mockup-carousel'
     | 'inside-gallery'
     | 'proof-feedback'
@@ -1484,7 +1533,12 @@ export function getActiveAssignmentsForAsset(
 ): SectionAssignmentRecord[] {
   if (!assetId) return [];
   return Object.values(assignments).filter(
-    (assignment) => assignment.assignedAssetId === assetId
+    (assignment) =>
+      Boolean(assignment) &&
+      assignment.assignedAssetId === assetId &&
+      Boolean(assignment.secureUrl) &&
+      assignment.visible !== false &&
+      assignment.resourceType !== 'none'
   );
 }
 
@@ -1516,3 +1570,197 @@ export function formatBytes(bytes: number): string {
   }
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
+
+export type StandardAspectPreset = '16:9' | '4:3' | '1:1' | '9:16';
+
+const STANDARD_ASPECT_RATIOS: Record<StandardAspectPreset, number> = {
+  '16:9': 16 / 9,
+  '4:3': 4 / 3,
+  '1:1': 1,
+  '9:16': 9 / 16,
+};
+
+/**
+ * Infers the closest standard aspect preset (16:9, 4:3, 1:1, 9:16) when
+ * pixel dimensions match within rounding tolerance, or 'auto' for custom ratios.
+ */
+export function inferStandardAspectPreset(
+  width: number,
+  height: number,
+  relativeTolerance = 0.025
+): StandardAspectPreset | 'auto' {
+  if (
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return 'auto';
+  }
+  const actual = width / height;
+  let bestPreset: StandardAspectPreset | 'auto' = 'auto';
+  let bestRelDiff = relativeTolerance;
+
+  (
+    Object.entries(STANDARD_ASPECT_RATIOS) as Array<[StandardAspectPreset, number]>
+  ).forEach(([preset, targetRatio]) => {
+    const relDiff = Math.abs(actual - targetRatio) / targetRatio;
+    if (relDiff <= bestRelDiff) {
+      bestRelDiff = relDiff;
+      bestPreset = preset;
+    }
+  });
+
+  return bestPreset;
+}
+
+const CUSTOM_ASPECT_REGEX = /^(\d{1,5})\s*\/\s*(\d{1,5})$/;
+
+export function parseCustomAspectRatio(
+  raw?: string | null
+): { width: number; height: number } | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const match = raw.trim().match(CUSTOM_ASPECT_REGEX);
+  if (!match) return null;
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return null;
+  }
+  return { width, height };
+}
+
+export function sanitizeCustomAspectRatio(raw?: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const parsed = parseCustomAspectRatio(raw);
+  if (!parsed) return undefined;
+  return `${parsed.width} / ${parsed.height}`;
+}
+
+export function aspectChoiceToCssRatio(
+  choice?: string,
+  options?: {
+    cropRect?: CloudinaryCropRect | null;
+    customAspect?: string;
+  }
+): string | undefined {
+  switch (choice) {
+    case '16:9':
+      return '16 / 9';
+    case '4:3':
+      return '4 / 3';
+    case '1:1':
+      return '1 / 1';
+    case '9:16':
+      return '9 / 16';
+    default: {
+      const custom = parseCustomAspectRatio(options?.customAspect);
+      if (custom) return `${custom.width} / ${custom.height}`;
+      if (
+        options?.cropRect &&
+        options.cropRect.width > 0 &&
+        options.cropRect.height > 0
+      ) {
+        return `${options.cropRect.width} / ${options.cropRect.height}`;
+      }
+      return undefined;
+    }
+  }
+}
+
+export interface CroppedMediaFrameResolution {
+  cropRect: CloudinaryCropRect | null;
+  hasCrop: boolean;
+  effectiveAspectRatio: 'auto' | StandardAspectPreset;
+  cssAspectRatio?: string;
+  hasCustomFrameRatio: boolean;
+  effectiveObjectFit: MediaObjectFit;
+}
+
+/**
+ * Resolves the effective CSS aspect-ratio and object-fit for an image/media slot
+ * so cropped URLs (`c_crop,x_...,y_...,w_...,h_...`), explicit aspect settings,
+ * and slot defaults fit edge-to-edge without black bars or distortion.
+ */
+export function resolveCroppedMediaFrame(input: {
+  url?: string;
+  explicitAspectRatio?: string;
+  customAspect?: string;
+  fallbackAspectRatio?: string;
+  explicitObjectFit?: MediaObjectFit;
+  fallbackObjectFit?: MediaObjectFit;
+}): CroppedMediaFrameResolution {
+  const cropRect = input.url ? parseCloudinaryCropFromUrl(input.url) : null;
+  const hasCrop = Boolean(cropRect);
+
+  const normalizedExplicit =
+    input.explicitAspectRatio === '16:9' ||
+    input.explicitAspectRatio === '4:3' ||
+    input.explicitAspectRatio === '1:1' ||
+    input.explicitAspectRatio === '9:16' ||
+    input.explicitAspectRatio === 'auto'
+      ? input.explicitAspectRatio
+      : undefined;
+
+  const cleanCustom = sanitizeCustomAspectRatio(input.customAspect);
+
+  const normalizedFallback =
+    input.fallbackAspectRatio === '16:9' ||
+    input.fallbackAspectRatio === '4:3' ||
+    input.fallbackAspectRatio === '1:1' ||
+    input.fallbackAspectRatio === '9:16' ||
+    input.fallbackAspectRatio === 'auto'
+      ? input.fallbackAspectRatio
+      : undefined;
+
+  let effectiveAspectRatio: 'auto' | StandardAspectPreset = 'auto';
+  let cssAspectRatio: string | undefined;
+
+  if (cropRect) {
+    const inferred = inferStandardAspectPreset(cropRect.width, cropRect.height);
+    effectiveAspectRatio = inferred;
+    cssAspectRatio =
+      inferred !== 'auto'
+        ? aspectChoiceToCssRatio(inferred)
+        : `${cropRect.width} / ${cropRect.height}`;
+  } else if (normalizedExplicit && normalizedExplicit !== 'auto') {
+    effectiveAspectRatio = normalizedExplicit;
+    cssAspectRatio = aspectChoiceToCssRatio(normalizedExplicit);
+  } else if (normalizedExplicit === 'auto' && cleanCustom) {
+    effectiveAspectRatio = 'auto';
+    cssAspectRatio = cleanCustom;
+  } else if (normalizedExplicit === 'auto') {
+    effectiveAspectRatio = 'auto';
+    cssAspectRatio = undefined;
+  } else if (normalizedFallback && normalizedFallback !== 'auto') {
+    effectiveAspectRatio = normalizedFallback;
+    cssAspectRatio = aspectChoiceToCssRatio(normalizedFallback);
+  } else if (cleanCustom) {
+    effectiveAspectRatio = 'auto';
+    cssAspectRatio = cleanCustom;
+  }
+
+  const effectiveObjectFit: MediaObjectFit =
+    hasCrop && !input.explicitObjectFit
+      ? 'cover'
+      : input.explicitObjectFit || input.fallbackObjectFit || 'contain';
+
+  const hasCustomFrameRatio = Boolean(
+    cssAspectRatio || hasCrop || normalizedExplicit !== undefined
+  );
+
+  return {
+    cropRect,
+    hasCrop,
+    effectiveAspectRatio,
+    cssAspectRatio,
+    hasCustomFrameRatio,
+    effectiveObjectFit,
+  };
+}
+

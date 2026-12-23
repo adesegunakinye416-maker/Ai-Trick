@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { MessageSquare } from 'lucide-react';
+import { MessageSquare, Pencil } from 'lucide-react';
+import { useOptionalVisualEditor } from '../context/VisualEditorContext';
 import { STUDENT_TESTIMONIAL_CATEGORIES } from '../data/landingContent';
+import type { HeroOfferPresentation } from '../utils/heroOffer';
 import {
   SectionAssignmentRecord,
   getCloudinaryResponsiveImageAttrs,
+  resolveCroppedMediaFrame,
 } from '../utils/mediaLibrary';
 import {
   buildMediaCandidateUrls,
@@ -19,7 +22,10 @@ import {
   getBuiltInSectionStyling,
   type PageSectionConfig,
 } from '../utils/pageBuilder';
+import { getFocalPositionStyle } from '../utils/visualEditor';
+import { InlineBlocksAnchor } from './DynamicBlocksRenderer';
 import { EditorialSalesText } from './EditorialSalesText';
+import { EditableRichText } from './visual-editor/EditableRichText';
 import { STUDENT_TESTIMONIALS_EDITORIAL_PRESET } from '../utils/editorialPresets';
 
 export type StudentTestimonialFilterKey =
@@ -28,6 +34,11 @@ export type StudentTestimonialFilterKey =
 export interface StudentTestimonialsSectionProps {
   assignments: Record<string, SectionAssignmentRecord>;
   dynamicFeedbackRecords: SectionAssignmentRecord[];
+  whatsAppUrl?: string;
+  offer?: HeroOfferPresentation;
+  deadlineMs?: number | null;
+  serverClockOffsetMs?: number;
+  onOpenRecoveryModal?: () => void;
   copy?: ResolvedLandingCopy['proof']['studentFeedback'];
   sectionConfig?: PageSectionConfig;
   topBlocks?: React.ReactNode;
@@ -114,10 +125,20 @@ interface TestimonialCardItem {
   displayOrder: number;
 }
 
+const CANONICAL_TESTIMONIAL_SLOTS = new Set([
+  'proof-feedback-1',
+  'proof-feedback-2',
+  'proof-experience-1',
+  'proof-experience-2',
+]);
+
 const TestimonialProofCard: React.FC<{
   item: TestimonialCardItem;
   onMediaFailed?: (slotId: string) => void;
 }> = ({ item, onMediaFailed }) => {
+  const ve = useOptionalVisualEditor();
+  const isActivelyEditing = Boolean(ve?.isActivelyEditing);
+  const mediaMeta = ve?.activeMediaSettings[item.slotId];
   const [candidateIndex, setCandidateIndex] = useState(0);
   const [mediaLoadError, setMediaLoadError] = useState(false);
 
@@ -126,7 +147,8 @@ const TestimonialProofCard: React.FC<{
     setMediaLoadError(false);
   }, [item.assignment?.secureUrl, item.assignment?.resourceType]);
 
-  const live = hasLiveMedia(item.assignment) && !mediaLoadError;
+  const isMediaHidden = Boolean(mediaMeta?.hidden);
+  const live = !isMediaHidden && hasLiveMedia(item.assignment) && !mediaLoadError;
   const assignment = item.assignment;
   const isVideo = Boolean(live && assignment?.resourceType === 'video');
 
@@ -161,6 +183,22 @@ const TestimonialProofCard: React.FC<{
     onMediaFailed?.(item.slotId);
   };
 
+  const openInspector = (e: React.MouseEvent) => {
+    if (!isActivelyEditing || !ve) return;
+    e.preventDefault();
+    e.stopPropagation();
+    ve.openMediaInspector({
+      kind: 'assignment',
+      slotId: item.slotId,
+      title: item.title,
+      defaultAspect: item.featured ? '16:9' : '4:3',
+      expectedType: 'any',
+    });
+  };
+
+  const isCanonical = CANONICAL_TESTIMONIAL_SLOTS.has(item.slotId);
+  const canonicalPrefix = item.slotId.replace(/-/g, '_');
+
   if (live && assignment && optimizedUrl) {
     const responsiveImage =
       !isVideo && candidateIndex === 0
@@ -169,15 +207,26 @@ const TestimonialProofCard: React.FC<{
             sizes: '(max-width: 640px) 92vw, 520px',
           })
         : null;
-    const videoPosterUrl = posterCandidates[0] || '';
+    const videoPosterUrl = mediaMeta?.posterUrl || posterCandidates[0] || '';
     const displayTitle = item.hasCustomTitle
       ? item.title
       : resolveCleanDisplayTitle(assignment.assetTitle, item.title);
+    const frame = resolveCroppedMediaFrame({
+      url: assignment.secureUrl,
+      explicitAspectRatio: mediaMeta?.aspectRatio,
+      customAspect: mediaMeta?.customAspect,
+      fallbackAspectRatio: 'auto',
+      explicitObjectFit: mediaMeta?.objectFit || assignment.objectFit,
+      fallbackObjectFit: 'contain',
+    });
     const presentation = resolveSlotPresentation(assignment, {
-      focalPosition: 'center',
-      objectFit: 'contain',
+      focalPosition: mediaMeta?.focalPosition || 'center',
+      objectFit: frame.effectiveObjectFit,
       altText: displayTitle,
     });
+    const effectiveFit = frame.effectiveObjectFit;
+    const effectiveFocal =
+      mediaMeta?.focalPosition || assignment.focalPosition || 'center';
 
     return (
       <figure
@@ -185,17 +234,48 @@ const TestimonialProofCard: React.FC<{
         data-media-state="live-cloudinary"
         className="break-inside-avoid mb-5 sm:mb-6 group overflow-hidden rounded-[22px] bg-[#F7F7F5] border border-[#151515]/10 shadow-[0_1px_2px_rgba(21,21,21,0.04),0_14px_34px_rgba(21,21,21,0.06)] hover:border-[#151515]/25 transition-all duration-300 flex flex-col p-2.5 sm:p-3"
       >
-        <div className="relative w-full overflow-hidden rounded-[16px] bg-[#101114]">
+        <div
+          onClick={openInspector}
+          style={
+            frame.cssAspectRatio
+              ? { aspectRatio: frame.cssAspectRatio }
+              : undefined
+          }
+          className={`relative w-full overflow-hidden rounded-[16px] bg-[#101114] ${
+            isActivelyEditing
+              ? 'cursor-pointer ring-1 ring-[#C8F542]/45 hover:ring-2 hover:ring-[#C8F542]'
+              : ''
+          }`}
+        >
+          {isActivelyEditing && (
+            <button
+              type="button"
+              onClick={openInspector}
+              className="absolute top-2.5 left-2.5 z-30 inline-flex items-center gap-1 rounded-lg border border-[#C8F542] bg-[#101323]/92 px-2.5 py-1 text-[11px] font-bold text-[#C8F542] shadow-md cursor-pointer"
+            >
+              <Pencil className="h-3 w-3" aria-hidden="true" />
+              <span>Edit Media</span>
+            </button>
+          )}
           {isVideo ? (
             <video
               key={optimizedUrl}
               src={optimizedUrl}
               poster={videoPosterUrl || undefined}
-              controls
+              controls={mediaMeta?.controls ?? true}
+              autoPlay={mediaMeta?.autoPlay ?? false}
+              muted={mediaMeta?.muted ?? false}
+              loop={mediaMeta?.loop ?? false}
               playsInline
               preload="none"
               onError={handleCandidateError}
-              className="block w-full h-auto"
+              style={{
+                objectFit: effectiveFit,
+                objectPosition: getFocalPositionStyle(effectiveFocal),
+              }}
+              className={
+                frame.cssAspectRatio ? 'block w-full h-full' : 'block w-full h-auto'
+              }
             />
           ) : (
             <img
@@ -207,26 +287,86 @@ const TestimonialProofCard: React.FC<{
               loading="lazy"
               decoding="async"
               onError={handleCandidateError}
-              className={`block w-full h-auto ${presentation.fitClass} ${presentation.focalClass}`}
+              style={{
+                objectFit: effectiveFit,
+                objectPosition: getFocalPositionStyle(effectiveFocal),
+              }}
+              className={
+                frame.cssAspectRatio ? 'block w-full h-full' : 'block w-full h-auto'
+              }
             />
           )}
         </div>
 
-        <figcaption className="px-2.5 pt-3.5 pb-1.5 space-y-1.5">
-          <div className="flex items-start justify-between gap-3">
-            <span className="text-sm font-extrabold text-[#151515] leading-snug">
-              {displayTitle}
-            </span>
-            <span className="text-[11px] font-mono-num uppercase tracking-wider text-[#555555] whitespace-nowrap shrink-0 pt-0.5">
-              {item.badgeLabel}
-            </span>
-          </div>
-          {item.commentary && item.commentary !== displayTitle && (
-            <p className="text-xs sm:text-sm text-[#4A4E5A] leading-relaxed">
-              {item.commentary}
-            </p>
-          )}
-        </figcaption>
+        {(isActivelyEditing ||
+          displayTitle.trim().length > 0 ||
+          item.badgeLabel.trim().length > 0 ||
+          (item.commentary &&
+            item.commentary !== displayTitle &&
+            item.commentary.trim().length > 0)) && (
+          <figcaption className="px-2.5 pt-3.5 pb-1.5 space-y-1.5">
+            {(isActivelyEditing ||
+              displayTitle.trim().length > 0 ||
+              item.badgeLabel.trim().length > 0) && (
+              <div className="flex items-start justify-between gap-3">
+                {isCanonical ? (
+                  <EditableRichText
+                    fieldKey={`${canonicalPrefix}_title`}
+                    value={displayTitle}
+                    as="span"
+                    label="Testimonial Title"
+                    multiline={false}
+                    className="text-sm font-extrabold text-[#151515] leading-snug"
+                  />
+                ) : (
+                  <EditableRichText
+                    styleKey={`testimonial_${item.slotId}_title`}
+                    value={displayTitle}
+                    onChange={(val) =>
+                      ve?.updateSlotAssignment(item.slotId, { assetTitle: val })
+                    }
+                    as="span"
+                    label="Testimonial Title"
+                    multiline={false}
+                    className="text-sm font-extrabold text-[#151515] leading-snug"
+                  />
+                )}
+
+                {isCanonical ? (
+                  <EditableRichText
+                    fieldKey={`${canonicalPrefix}_badge`}
+                    value={item.badgeLabel}
+                    as="span"
+                    label="Badge Label"
+                    multiline={false}
+                    className="text-[11px] font-mono-num uppercase tracking-wider text-[#555555] whitespace-nowrap shrink-0 pt-0.5"
+                  />
+                ) : (
+                  item.badgeLabel.trim().length > 0 && (
+                    <span className="text-[11px] font-mono-num uppercase tracking-wider text-[#555555] whitespace-nowrap shrink-0 pt-0.5">
+                      {item.badgeLabel}
+                    </span>
+                  )
+                )}
+              </div>
+            )}
+            {(item.commentary &&
+              item.commentary !== displayTitle &&
+              item.commentary.trim().length > 0) ||
+            isActivelyEditing ? (
+              <EditableRichText
+                styleKey={`testimonial_${item.slotId}_commentary`}
+                value={item.commentary}
+                onChange={(val) =>
+                  ve?.updateSlotAssignment(item.slotId, { altText: val })
+                }
+                as="p"
+                label="Testimonial Commentary"
+                className="text-xs sm:text-sm text-[#4A4E5A] leading-relaxed"
+              />
+            ) : null}
+          </figcaption>
+        )}
       </figure>
     );
   }
@@ -237,8 +377,23 @@ const TestimonialProofCard: React.FC<{
       aria-label={item.title}
       data-slot-id={item.slotId}
       data-media-state="awaiting-upload"
-      className="break-inside-avoid mb-5 sm:mb-6 relative overflow-hidden rounded-[22px] bg-[#F7F7F5] border border-[#151515]/10 shadow-[0_1px_2px_rgba(21,21,21,0.03),0_12px_30px_rgba(21,21,21,0.04)] flex flex-col justify-between select-none min-h-[248px] p-5 sm:p-6"
+      onClick={openInspector}
+      className={`break-inside-avoid mb-5 sm:mb-6 relative overflow-hidden rounded-[22px] bg-[#F7F7F5] border border-[#151515]/10 shadow-[0_1px_2px_rgba(21,21,21,0.03),0_12px_30px_rgba(21,21,21,0.04)] flex flex-col justify-between select-none min-h-[248px] p-5 sm:p-6 ${
+        isActivelyEditing
+          ? 'cursor-pointer ring-1 ring-[#C8F542]/60 hover:ring-2 hover:ring-[#C8F542]'
+          : ''
+      }`}
     >
+      {isActivelyEditing && (
+        <button
+          type="button"
+          onClick={openInspector}
+          className="absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1 rounded-lg border border-[#C8F542] bg-[#101323] px-2.5 py-1 text-[11px] font-bold text-[#C8F542] cursor-pointer"
+        >
+          <Pencil className="h-3 w-3" aria-hidden="true" />
+          <span>{isMediaHidden ? 'Hidden · Restore' : 'Upload / Select'}</span>
+        </button>
+      )}
       <div className="flex items-center justify-between gap-2 text-[11px] font-mono-num">
         <span className="uppercase tracking-wider font-bold text-[#151515] whitespace-nowrap shrink-0">
           {item.badgeLabel}
@@ -256,12 +411,14 @@ const TestimonialProofCard: React.FC<{
           {item.title}
         </p>
         <p className="mt-1.5 text-xs sm:text-sm text-[#555555] leading-relaxed">
-          {item.placeholderNote}
+          {isMediaHidden
+            ? 'Media hidden. Click Upload / Select to restore.'
+            : item.placeholderNote}
         </p>
       </div>
 
       <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#151515]/8 text-[11px] text-[#555555]">
-        <span className="truncate">Empty slot · Upload in Student Proof Manager</span>
+        <span className="truncate">Empty slot · Upload or select in Visual Editor</span>
         <span className="font-mono-num shrink-0 text-[#151515]/70">
           {item.featured ? '16:9' : '4:3'}
         </span>
@@ -275,13 +432,18 @@ export const StudentTestimonialsSection: React.FC<StudentTestimonialsSectionProp
     ({
       assignments,
       dynamicFeedbackRecords,
+      whatsAppUrl = '#pricing-and-offer',
+      offer,
+      deadlineMs,
+      serverClockOffsetMs,
+      onOpenRecoveryModal,
       copy = DEFAULT_STUDENT_FEEDBACK_COPY,
       sectionConfig,
       topBlocks,
       bottomBlocks,
     }) => {
-      const [activeFilter, setActiveFilter] =
-        useState<StudentTestimonialFilterKey>('all');
+      const ve = useOptionalVisualEditor();
+      const isActivelyEditing = Boolean(ve?.isActivelyEditing);
       const [failedSlotIds, setFailedSlotIds] = useState<Set<string>>(
         () => new Set()
       );
@@ -306,7 +468,10 @@ export const StudentTestimonialsSection: React.FC<StudentTestimonialsSectionProp
         };
 
         const canonical = copy.slots
-          .filter((slot) => assignments[slot.slotId]?.visible !== false)
+          .filter(
+            (slot) =>
+              isActivelyEditing || assignments[slot.slotId]?.visible !== false
+          )
           .map((slot, idx) => {
             const rec = assignments[slot.slotId];
             const catKey = resolveTestimonialCategory(
@@ -328,8 +493,7 @@ export const StudentTestimonialsSection: React.FC<StudentTestimonialsSectionProp
               categoryKey: catKey,
               title: slot.label,
               hasCustomTitle: slot.hasCustomLabel,
-              badgeLabel:
-                (slot.badgeLabel || '').trim() || getCategoryBadgeLabel(catKey),
+              badgeLabel: slot.badgeLabel,
               commentary,
               placeholderNote: slot.spec,
               featured: slot.featured,
@@ -341,6 +505,7 @@ export const StudentTestimonialsSection: React.FC<StudentTestimonialsSectionProp
           });
 
         const dynamic = dynamicFeedbackRecords.map((rec, idx) => {
+          const hasExplicitAltText = typeof rec.altText === 'string';
           const rawBadge =
             rec.altText &&
             rec.altText.trim().length > 0 &&
@@ -357,17 +522,22 @@ export const StudentTestimonialsSection: React.FC<StudentTestimonialsSectionProp
             !rawAlt.startsWith('http')
               ? rawAlt
               : '';
+          const hasExplicitTitle = typeof rec.assetTitle === 'string';
           return {
             key: rec.slotId,
             slotId: rec.slotId,
             assignment: rec,
             categoryKey: catKey,
-            title: resolveCleanDisplayTitle(
-              rec.assetTitle,
-              rec.slotLabel || `Member Experience ${idx + 5}`
-            ),
-            hasCustomTitle: Boolean(rec.assetTitle && rec.assetTitle.trim()),
-            badgeLabel: rawBadge || getCategoryBadgeLabel(catKey),
+            title: hasExplicitTitle
+              ? resolveCleanDisplayTitle(rec.assetTitle, '')
+              : resolveCleanDisplayTitle(
+                  rec.assetTitle,
+                  rec.slotLabel || `Member Experience ${idx + 5}`
+                ),
+            hasCustomTitle: hasExplicitTitle,
+            badgeLabel: hasExplicitAltText
+              ? rawBadge
+              : rawBadge || getCategoryBadgeLabel(catKey),
             commentary,
             placeholderNote: 'Genuine member feedback capture',
             featured: false,
@@ -378,13 +548,18 @@ export const StudentTestimonialsSection: React.FC<StudentTestimonialsSectionProp
         const sorted = [...canonical, ...dynamic].sort(
           (a, b) => a.displayOrder - b.displayOrder
         );
-        return filterDisplayableProofItems(sorted, failedSlotIds);
-      }, [assignments, copy.slots, dynamicFeedbackRecords, failedSlotIds]);
+        return isActivelyEditing
+          ? sorted
+          : filterDisplayableProofItems(sorted, failedSlotIds);
+      }, [
+        assignments,
+        copy.slots,
+        dynamicFeedbackRecords,
+        failedSlotIds,
+        isActivelyEditing,
+      ]);
 
-      const filteredFeedback =
-        activeFilter === 'all'
-          ? allFeedbackItems
-          : allFeedbackItems.filter((item) => item.categoryKey === activeFilter);
+      const filteredFeedback = allFeedbackItems;
 
       return (
         <section
@@ -400,57 +575,43 @@ export const StudentTestimonialsSection: React.FC<StudentTestimonialsSectionProp
             </div>
           )}
           <div className="mx-auto max-w-6xl px-4 sm:px-8 lg:px-10">
-            {(!hidden.has('header') || !hidden.has('filters')) && (
-              <div className="flex flex-col items-center gap-6">
-                {!hidden.has('header') && (
-                  <EditorialSalesText
-                    kicker="07 · STUDENT TESTIMONIALS"
-                    headline={copy.title}
-                    headlineEmphasis={
-                      STUDENT_TESTIMONIALS_EDITORIAL_PRESET.headlineEmphasis
-                    }
-                    paragraphs={copy.description}
-                    emphasisRules={
-                      STUDENT_TESTIMONIALS_EDITORIAL_PRESET.emphasisRules
-                    }
-                    curatedOverrides={
-                      STUDENT_TESTIMONIALS_EDITORIAL_PRESET.curatedOverrides
-                    }
-                    theme="light"
-                    scale="section"
-                    statementSize="md"
-                    align="center"
-                    idPrefix="student-testimonials-intro"
+            {!hidden.has('header') && (
+              <div className="flex flex-col items-center">
+                <EditorialSalesText
+                  kicker={copy.areaTag}
+                  headline={copy.title}
+                  headlineEmphasis={
+                    STUDENT_TESTIMONIALS_EDITORIAL_PRESET.headlineEmphasis
+                  }
+                  paragraphs={copy.description}
+                  emphasisRules={
+                    STUDENT_TESTIMONIALS_EDITORIAL_PRESET.emphasisRules
+                  }
+                  curatedOverrides={
+                    STUDENT_TESTIMONIALS_EDITORIAL_PRESET.curatedOverrides
+                  }
+                  theme="light"
+                  scale="section"
+                  statementSize="md"
+                  align="center"
+                  idPrefix="student-testimonials-intro"
+                  editableFields={{
+                    kickerKey: 'proof_feedback_tag',
+                    headlineKey: 'proof_feedback_title',
+                    paragraphKeys: ['proof_feedback_description'],
+                    sectionId: sectionConfig?.sectionId,
+                  }}
+                />
+                {offer && (
+                  <InlineBlocksAnchor
+                    section={sectionConfig}
+                    afterElementId="student-testimonials-intro-end"
+                    whatsAppUrl={whatsAppUrl}
+                    offer={offer}
+                    deadlineMs={deadlineMs}
+                    serverClockOffsetMs={serverClockOffsetMs}
+                    onOpenRecoveryModal={onOpenRecoveryModal}
                   />
-                )}
-
-                {!hidden.has('filters') && (
-                  <div
-                    role="tablist"
-                    aria-label="Filter student testimonials by source"
-                    className="flex flex-wrap justify-center gap-2"
-                  >
-                    {STUDENT_TESTIMONIAL_CATEGORIES.map((cat) => {
-                      const isSelected = activeFilter === cat.key;
-                      return (
-                        <button
-                          key={cat.key}
-                          role="tab"
-                          type="button"
-                          aria-selected={isSelected}
-                          onClick={() => setActiveFilter(cat.key)}
-                          data-palette-cta={isSelected ? 'true' : undefined}
-                          className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                            isSelected
-                              ? 'bg-[#101323] text-[#C8F542]'
-                              : 'bg-[#F4F4EF] border border-[#151515]/10 text-[#555555] hover:text-[#151515]'
-                          }`}
-                        >
-                          {cat.label}
-                        </button>
-                      );
-                    })}
-                  </div>
                 )}
               </div>
             )}
@@ -479,6 +640,18 @@ export const StudentTestimonialsSection: React.FC<StudentTestimonialsSectionProp
                   </p>
                 </div>
               )
+            )}
+
+            {offer && (
+              <InlineBlocksAnchor
+                section={sectionConfig}
+                afterElementId="student-testimonials-after-gallery"
+                whatsAppUrl={whatsAppUrl}
+                offer={offer}
+                deadlineMs={deadlineMs}
+                serverClockOffsetMs={serverClockOffsetMs}
+                onOpenRecoveryModal={onOpenRecoveryModal}
+              />
             )}
           </div>
 

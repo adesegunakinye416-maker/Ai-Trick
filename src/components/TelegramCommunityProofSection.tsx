@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Send } from 'lucide-react';
+import { Pencil, Send } from 'lucide-react';
+import { useOptionalVisualEditor } from '../context/VisualEditorContext';
 import { TELEGRAM_PROOF_CATEGORIES } from '../data/landingContent';
+import type { HeroOfferPresentation } from '../utils/heroOffer';
 import {
   SectionAssignmentRecord,
   getCloudinaryResponsiveImageAttrs,
+  resolveCroppedMediaFrame,
 } from '../utils/mediaLibrary';
 import {
   buildMediaCandidateUrls,
@@ -20,7 +23,10 @@ import {
   getBuiltInSectionStyling,
   type PageSectionConfig,
 } from '../utils/pageBuilder';
+import { getFocalPositionStyle } from '../utils/visualEditor';
+import { InlineBlocksAnchor } from './DynamicBlocksRenderer';
 import { EditorialSalesText } from './EditorialSalesText';
+import { EditableRichText } from './visual-editor/EditableRichText';
 import { TELEGRAM_PROOF_EDITORIAL_PRESET } from '../utils/editorialPresets';
 
 export type TelegramProofFilterKey =
@@ -29,6 +35,11 @@ export type TelegramProofFilterKey =
 export interface TelegramCommunityProofSectionProps {
   assignments: Record<string, SectionAssignmentRecord>;
   dynamicScreenshotRecords: SectionAssignmentRecord[];
+  whatsAppUrl?: string;
+  offer?: HeroOfferPresentation;
+  deadlineMs?: number | null;
+  serverClockOffsetMs?: number;
+  onOpenRecoveryModal?: () => void;
   copy?: ResolvedLandingCopy['proof']['telegramScreenshots'];
   sectionConfig?: PageSectionConfig;
   topBlocks?: React.ReactNode;
@@ -106,8 +117,12 @@ interface TelegramDeviceItem {
 
 const TelegramScreenCard: React.FC<{
   device: TelegramDeviceItem;
+  canonicalIndex?: number;
   onMediaFailed?: (slotId: string) => void;
-}> = ({ device, onMediaFailed }) => {
+}> = ({ device, canonicalIndex, onMediaFailed }) => {
+  const ve = useOptionalVisualEditor();
+  const isActivelyEditing = Boolean(ve?.isActivelyEditing);
+  const mediaMeta = ve?.activeMediaSettings[device.slotId];
   const [candidateIndex, setCandidateIndex] = useState(0);
   const [mediaLoadError, setMediaLoadError] = useState(false);
 
@@ -117,7 +132,8 @@ const TelegramScreenCard: React.FC<{
   }, [device.assignment?.secureUrl, device.assignment?.resourceType]);
 
   const assignment = device.assignment;
-  const live = hasLiveMedia(assignment) && !mediaLoadError;
+  const isMediaHidden = Boolean(mediaMeta?.hidden);
+  const live = !isMediaHidden && hasLiveMedia(assignment) && !mediaLoadError;
   const isVideo = Boolean(live && assignment?.resourceType === 'video');
 
   const mediaCandidates = useMemo(
@@ -148,16 +164,27 @@ const TelegramScreenCard: React.FC<{
         : [],
     [isVideo, assignment]
   );
-  const videoPosterUrl = posterCandidates[0] || '';
+  const videoPosterUrl = mediaMeta?.posterUrl || posterCandidates[0] || '';
   const displayTitle = resolveCleanDisplayTitle(
     live ? assignment?.assetTitle : undefined,
     device.title
   );
+  const frame = resolveCroppedMediaFrame({
+    url: assignment?.secureUrl,
+    explicitAspectRatio: mediaMeta?.aspectRatio,
+    customAspect: mediaMeta?.customAspect,
+    fallbackAspectRatio: isVideo ? '9:16' : 'auto',
+    explicitObjectFit: mediaMeta?.objectFit || assignment?.objectFit,
+    fallbackObjectFit: 'contain',
+  });
   const presentation = resolveSlotPresentation(assignment, {
-    focalPosition: 'center',
-    objectFit: 'contain',
+    focalPosition: mediaMeta?.focalPosition || 'center',
+    objectFit: frame.effectiveObjectFit,
     altText: displayTitle,
   });
+  const effectiveFit = frame.effectiveObjectFit;
+  const effectiveFocal =
+    mediaMeta?.focalPosition || assignment?.focalPosition || 'center';
 
   const handleCandidateError = () => {
     if (candidateIndex + 1 < mediaCandidates.length) {
@@ -167,6 +194,24 @@ const TelegramScreenCard: React.FC<{
     setMediaLoadError(true);
     onMediaFailed?.(device.slotId);
   };
+
+  const openInspector = (e: React.MouseEvent) => {
+    if (!isActivelyEditing || !ve) return;
+    e.preventDefault();
+    e.stopPropagation();
+    ve.openMediaInspector({
+      kind: 'assignment',
+      slotId: device.slotId,
+      title: device.caption || device.title,
+      defaultAspect: 'auto',
+      expectedType: 'any',
+    });
+  };
+
+  const canonicalCaptionKey =
+    canonicalIndex !== undefined && canonicalIndex >= 0
+      ? `proof_telegram_caption_${canonicalIndex + 1}`
+      : undefined;
 
   return (
     <figure
@@ -189,23 +234,54 @@ const TelegramScreenCard: React.FC<{
         </div>
 
         <div
+          onClick={openInspector}
+          style={
+            live && frame.cssAspectRatio
+              ? { aspectRatio: frame.cssAspectRatio }
+              : undefined
+          }
           className={`relative w-full overflow-hidden rounded-[26px] border border-white/10 ${
             live && !isVideo
-              ? 'bg-[#101323] flex items-center justify-center'
-              : 'aspect-[9/15] bg-[#F7F7F3]'
+              ? frame.cssAspectRatio
+                ? 'bg-[#101323]'
+                : 'bg-transparent'
+              : live && isVideo && frame.cssAspectRatio
+                ? 'bg-[#101323]'
+                : 'aspect-[9/15] bg-[#F7F7F3]'
+          } ${
+            isActivelyEditing
+              ? 'cursor-pointer ring-1 ring-[#C8F542]/45 hover:ring-2 hover:ring-[#C8F542]'
+              : ''
           }`}
         >
+          {isActivelyEditing && (
+            <button
+              type="button"
+              onClick={openInspector}
+              className="absolute top-2.5 left-2.5 z-30 inline-flex items-center gap-1 rounded-lg border border-[#C8F542] bg-[#101323]/92 px-2 py-1 text-[10px] font-bold text-[#C8F542] shadow-md cursor-pointer"
+            >
+              <Pencil className="h-3 w-3" aria-hidden="true" />
+              <span>{isMediaHidden ? 'Restore' : 'Edit Screen'}</span>
+            </button>
+          )}
           {live && optimizedUrl ? (
             isVideo ? (
               <video
                 key={optimizedUrl}
                 src={optimizedUrl}
                 poster={videoPosterUrl || undefined}
-                controls
+                controls={mediaMeta?.controls ?? true}
+                autoPlay={mediaMeta?.autoPlay ?? false}
+                muted={mediaMeta?.muted ?? false}
+                loop={mediaMeta?.loop ?? false}
                 playsInline
                 preload="none"
                 onError={handleCandidateError}
-                className={`block h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
+                style={{
+                  objectFit: effectiveFit,
+                  objectPosition: getFocalPositionStyle(effectiveFocal),
+                }}
+                className="block h-full w-full"
               />
             ) : (
               <img
@@ -213,13 +289,19 @@ const TelegramScreenCard: React.FC<{
                 srcSet={responsiveImage?.srcSet}
                 sizes={responsiveImage?.sizes}
                 alt={presentation.altText}
-                width={360}
-                height={600}
                 referrerPolicy="no-referrer"
                 loading="lazy"
                 decoding="async"
                 onError={handleCandidateError}
-                className={`block w-full h-auto max-h-[540px] ${presentation.fitClass} ${presentation.focalClass}`}
+                style={{
+                  objectFit: effectiveFit,
+                  objectPosition: getFocalPositionStyle(effectiveFocal),
+                }}
+                className={
+                  frame.cssAspectRatio
+                    ? 'block h-full w-full'
+                    : 'block w-full h-auto'
+                }
               />
             )
           ) : (
@@ -247,7 +329,11 @@ const TelegramScreenCard: React.FC<{
                   {device.title}
                 </p>
                 <p className="mt-1.5 text-[11px] text-[#555555] leading-relaxed">
-                  {device.placeholderNote}
+                  {isMediaHidden
+                    ? 'Screen hidden. Click Restore to show.'
+                    : isActivelyEditing
+                      ? 'Click to upload or pick Telegram screenshot'
+                      : device.placeholderNote}
                 </p>
               </div>
 
@@ -267,13 +353,58 @@ const TelegramScreenCard: React.FC<{
         />
       </div>
 
-      <figcaption className="mt-4 text-center max-w-[280px]">
-        <p className="text-sm font-extrabold text-[#151515]">{device.caption}</p>
-        <p className="mt-0.5 text-xs text-[#555555] leading-relaxed">
-          {device.note ||
-            (live ? displayTitle : 'Private Weekly AI Tools Telegram Channel')}
-        </p>
-      </figcaption>
+      {(() => {
+        const noteValue =
+          typeof device.assignment?.altText === 'string'
+            ? device.note
+            : live
+              ? displayTitle
+              : 'Private Weekly AI Tools Telegram Channel';
+        if (
+          !isActivelyEditing &&
+          !device.caption.trim() &&
+          !noteValue.trim()
+        ) {
+          return null;
+        }
+        return (
+          <figcaption className="mt-4 text-center max-w-[280px] space-y-1">
+            {canonicalCaptionKey ? (
+              <EditableRichText
+                fieldKey={canonicalCaptionKey}
+                value={device.caption}
+                as="p"
+                label="Screen Caption"
+                multiline={false}
+                className="text-sm font-extrabold text-[#151515]"
+              />
+            ) : (
+              <EditableRichText
+                styleKey={`telegram_${device.slotId}_caption`}
+                value={device.caption}
+                onChange={(val) =>
+                  ve?.updateSlotAssignment(device.slotId, { assetTitle: val })
+                }
+                as="p"
+                label="Screen Caption"
+                multiline={false}
+                className="text-sm font-extrabold text-[#151515]"
+              />
+            )}
+            <EditableRichText
+              styleKey={`telegram_${device.slotId}_note`}
+              value={noteValue}
+              onChange={(val) =>
+                ve?.updateSlotAssignment(device.slotId, { altText: val })
+              }
+              as="p"
+              label="Screen Sub-Note"
+              multiline={false}
+              className="text-xs text-[#555555] leading-relaxed"
+            />
+          </figcaption>
+        );
+      })()}
     </figure>
   );
 };
@@ -283,13 +414,18 @@ export const TelegramCommunityProofSection: React.FC<TelegramCommunityProofSecti
     ({
       assignments,
       dynamicScreenshotRecords,
+      whatsAppUrl = '#pricing-and-offer',
+      offer,
+      deadlineMs,
+      serverClockOffsetMs,
+      onOpenRecoveryModal,
       copy = DEFAULT_TELEGRAM_COPY,
       sectionConfig,
       topBlocks,
       bottomBlocks,
     }) => {
-      const [activeFilter, setActiveFilter] =
-        useState<TelegramProofFilterKey>('all');
+      const ve = useOptionalVisualEditor();
+      const isActivelyEditing = Boolean(ve?.isActivelyEditing);
       const [failedSlotIds, setFailedSlotIds] = useState<Set<string>>(
         () => new Set()
       );
@@ -307,19 +443,18 @@ export const TelegramCommunityProofSection: React.FC<TelegramCommunityProofSecti
       const { hidden, isPaletteCustom, paletteStyle, paddingClass } =
         getBuiltInSectionStyling(sectionConfig);
 
-      const scrollCarousel = (direction: 'prev' | 'next') => {
-        const el = carouselRef.current;
-        if (!el) return;
-        const step = Math.max(280, Math.round(el.clientWidth * 0.72));
-        el.scrollBy({
-          left: direction === 'next' ? step : -step,
-          behavior: 'smooth',
-        });
-      };
+      const canonicalSlotIndexMap = useMemo(() => {
+        const m = new Map<string, number>();
+        copy.slots.forEach((s, idx) => m.set(s.slotId, idx));
+        return m;
+      }, [copy.slots]);
 
       const allDevices: TelegramDeviceItem[] = useMemo(() => {
         const canonical = copy.slots
-          .filter((slot) => assignments[slot.slotId]?.visible !== false)
+          .filter(
+            (slot) =>
+              isActivelyEditing || assignments[slot.slotId]?.visible !== false
+          )
           .map((slot, index) => {
             const rec = assignments[slot.slotId];
             const catKey = resolveTelegramCategory(rec, slot.screenCaption);
@@ -329,7 +464,7 @@ export const TelegramCommunityProofSection: React.FC<TelegramCommunityProofSecti
               slotId: slot.slotId,
               assignment: rec,
               categoryKey: catKey,
-              caption: rec?.assetTitle?.trim() || slot.screenCaption,
+              caption: slot.screenCaption,
               title: slot.label,
               note:
                 rawAlt && rawAlt !== rec?.slotLabel && !rawAlt.startsWith('http')
@@ -349,7 +484,10 @@ export const TelegramCommunityProofSection: React.FC<TelegramCommunityProofSecti
             slotId: rec.slotId,
             assignment: rec,
             categoryKey: catKey,
-            caption: rec.assetTitle?.trim() || rec.slotLabel || 'Channel Capture',
+            caption:
+              typeof rec.assetTitle === 'string'
+                ? rec.assetTitle.trim()
+                : rec.slotLabel || 'Channel Capture',
             title: rec.assetTitle || rec.slotLabel,
             note:
               rawAlt && rawAlt !== rec.slotLabel && !rawAlt.startsWith('http')
@@ -364,18 +502,22 @@ export const TelegramCommunityProofSection: React.FC<TelegramCommunityProofSecti
         const sorted = [...canonical, ...dynamic].sort(
           (a, b) => a.displayOrder - b.displayOrder
         );
-        return filterDisplayableProofItems(sorted, failedSlotIds).map(
-          (item, idx) => ({
-            ...item,
-            elevated: idx === 1,
-          })
-        );
-      }, [assignments, copy.slots, dynamicScreenshotRecords, failedSlotIds]);
+        const displayable = isActivelyEditing
+          ? sorted
+          : filterDisplayableProofItems(sorted, failedSlotIds);
+        return displayable.map((item, idx) => ({
+          ...item,
+          elevated: idx === 1,
+        }));
+      }, [
+        assignments,
+        copy.slots,
+        dynamicScreenshotRecords,
+        failedSlotIds,
+        isActivelyEditing,
+      ]);
 
-      const filteredDevices =
-        activeFilter === 'all'
-          ? allDevices
-          : allDevices.filter((item) => item.categoryKey === activeFilter);
+      const filteredDevices = allDevices;
 
       return (
         <section
@@ -391,86 +533,46 @@ export const TelegramCommunityProofSection: React.FC<TelegramCommunityProofSecti
             </div>
           )}
           <div className="mx-auto max-w-6xl px-4 sm:px-8 lg:px-10">
-            {(!hidden.has('header') || !hidden.has('filters')) && (
+            {!hidden.has('header') && (
               <div className="flex flex-col items-center gap-6">
-                {!hidden.has('header') && (
-                  <EditorialSalesText
-                    kicker="08 · TELEGRAM COMMUNITY PROOF"
-                    headline={copy.title}
-                    headlineEmphasis={
-                      TELEGRAM_PROOF_EDITORIAL_PRESET.headlineEmphasis
-                    }
-                    paragraphs={[copy.description, copy.secondaryParagraph]}
-                    emphasisRules={
-                      TELEGRAM_PROOF_EDITORIAL_PRESET.emphasisRules
-                    }
-                    curatedOverrides={
-                      TELEGRAM_PROOF_EDITORIAL_PRESET.curatedOverrides
-                    }
-                    theme="light"
-                    scale="section"
-                    statementSize="md"
-                    align="center"
-                    idPrefix="telegram-proof-intro"
+                <EditorialSalesText
+                  kicker={copy.areaTag}
+                  headline={copy.title}
+                  headlineEmphasis={
+                    TELEGRAM_PROOF_EDITORIAL_PRESET.headlineEmphasis
+                  }
+                  paragraphs={[copy.description, copy.secondaryParagraph]}
+                  emphasisRules={
+                    TELEGRAM_PROOF_EDITORIAL_PRESET.emphasisRules
+                  }
+                  curatedOverrides={
+                    TELEGRAM_PROOF_EDITORIAL_PRESET.curatedOverrides
+                  }
+                  theme="light"
+                  scale="section"
+                  statementSize="md"
+                  align="center"
+                  idPrefix="telegram-proof-intro"
+                  editableFields={{
+                    kickerKey: 'proof_telegram_tag',
+                    headlineKey: 'proof_telegram_title',
+                    paragraphKeys: [
+                      'proof_telegram_description',
+                      'proof_telegram_secondary',
+                    ],
+                    sectionId: sectionConfig?.sectionId,
+                  }}
+                />
+                {offer && (
+                  <InlineBlocksAnchor
+                    section={sectionConfig}
+                    afterElementId="telegram-community-proof-intro-end"
+                    whatsAppUrl={whatsAppUrl}
+                    offer={offer}
+                    deadlineMs={deadlineMs}
+                    serverClockOffsetMs={serverClockOffsetMs}
+                    onOpenRecoveryModal={onOpenRecoveryModal}
                   />
-                )}
-
-                {!hidden.has('filters') && (
-                  <div className="flex flex-col items-center gap-3 w-full">
-                    <div
-                      role="tablist"
-                      aria-label="Filter Telegram community proof"
-                      className="flex flex-wrap justify-center gap-2"
-                    >
-                      {TELEGRAM_PROOF_CATEGORIES.map((cat) => {
-                        const isSelected = activeFilter === cat.key;
-                        return (
-                          <button
-                            key={cat.key}
-                            role="tab"
-                            type="button"
-                            aria-selected={isSelected}
-                            onClick={() => setActiveFilter(cat.key)}
-                            data-palette-cta={isSelected ? 'true' : undefined}
-                            className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                              isSelected
-                                ? 'bg-[#101323] text-[#C8F542]'
-                                : 'bg-white border border-[#151515]/10 text-[#555555] hover:text-[#151515]'
-                            }`}
-                          >
-                            {cat.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Mobile swipe controls */}
-                    {!hidden.has('gallery') && filteredDevices.length > 1 && (
-                      <div className="flex md:hidden items-center justify-between w-full gap-3 pt-1">
-                        <span className="text-xs font-mono-num uppercase tracking-wider text-[#555555]">
-                          Swipe channel screens
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => scrollCarousel('prev')}
-                            aria-label="Scroll Telegram screens left"
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white border border-[#151515]/15 text-[#151515] active:scale-95 transition cursor-pointer"
-                          >
-                            <ChevronLeft className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => scrollCarousel('next')}
-                            aria-label="Scroll Telegram screens right"
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#151515] text-[#C8F542] active:scale-95 transition cursor-pointer"
-                          >
-                            <ChevronRight className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
                 )}
               </div>
             )}
@@ -499,6 +601,7 @@ export const TelegramCommunityProofSection: React.FC<TelegramCommunityProofSecti
                       >
                         <TelegramScreenCard
                           device={device}
+                          canonicalIndex={canonicalSlotIndexMap.get(device.slotId)}
                           onMediaFailed={handleMediaFailed}
                         />
                       </div>
@@ -510,12 +613,25 @@ export const TelegramCommunityProofSection: React.FC<TelegramCommunityProofSecti
                       <TelegramScreenCard
                         key={device.key}
                         device={device}
+                        canonicalIndex={canonicalSlotIndexMap.get(device.slotId)}
                         onMediaFailed={handleMediaFailed}
                       />
                     ))}
                   </div>
                 )}
               </div>
+            )}
+
+            {offer && (
+              <InlineBlocksAnchor
+                section={sectionConfig}
+                afterElementId="telegram-community-proof-after-gallery"
+                whatsAppUrl={whatsAppUrl}
+                offer={offer}
+                deadlineMs={deadlineMs}
+                serverClockOffsetMs={serverClockOffsetMs}
+                onOpenRecoveryModal={onOpenRecoveryModal}
+              />
             )}
           </div>
 

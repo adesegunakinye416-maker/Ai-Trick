@@ -216,8 +216,22 @@
   will-change: transform;
 }
 
+.ai-strip-speed-slow {
+  animation-duration: 78s;
+}
+
+.ai-strip-speed-normal {
+  animation-duration: 52s;
+}
+
+.ai-strip-speed-fast {
+  animation-duration: 32s;
+}
+
 .ai-marquee-row:hover .ai-marquee-track-right,
 .ai-marquee-row:hover .ai-marquee-track-left,
+.ai-marquee-row:focus-within .ai-marquee-track-right,
+.ai-marquee-row:focus-within .ai-marquee-track-left,
 .ai-marquee-row[data-paused='true'] .ai-marquee-track-right,
 .ai-marquee-row[data-paused='true'] .ai-marquee-track-left {
   animation-play-state: paused;

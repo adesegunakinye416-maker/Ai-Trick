@@ -371,6 +371,76 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidSalesLetterDocument(data, docId) {
+      return data.keys().hasAll([
+          'docId',
+          'kicker',
+          'blocks',
+          'isPublic',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'docId',
+          'kicker',
+          'blocks',
+          'isPublic',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.docId is string && data.docId.size() >= 1 && data.docId.size() <= 128 &&
+        data.docId == docId &&
+        data.kicker is string && data.kicker.size() <= 120 &&
+        data.blocks is list && data.blocks.size() >= 1 && data.blocks.size() <= 80 &&
+        data.blocks[0] is map &&
+        data.blocks[0].id is string &&
+        data.blocks[0].id.size() >= 1 &&
+        data.blocks[0].id.size() <= 128 &&
+        data.blocks[0].type is string &&
+        data.blocks[0].type in ['heading', 'paragraph', 'media', 'video-strip'] &&
+        data.isPublic is bool && data.isPublic == true &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.updatedByUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVisualEditorDoc(data, docId) {
+      return data.keys().hasAll([
+          'docId',
+          'textStyles',
+          'mediaSettings',
+          'isPublic',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'docId',
+          'textStyles',
+          'mediaSettings',
+          'draftSnapshot',
+          'isPublic',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.docId is string &&
+        data.docId == docId &&
+        data.docId in ['published', 'draft'] &&
+        data.textStyles is map && data.textStyles.size() <= 400 &&
+        data.mediaSettings is map && data.mediaSettings.size() <= 200 &&
+        (!('draftSnapshot' in data) || (data.docId == 'draft' && data.draftSnapshot is map)) &&
+        data.isPublic is bool &&
+        ((data.docId == 'published' && data.isPublic == true) || (data.docId == 'draft' && data.isPublic == false)) &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.updatedByUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // Collection 1: /admins/{adminUid}
     match /admins/{adminUid} {
       allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
@@ -574,6 +644,62 @@ service cloud.firestore {
         ]);
 
       allow delete: if isAdmin() && isValidId(sectionId);
+    }
+
+    // Collection 7: /salesLetterDocuments/{docId}
+    match /salesLetterDocuments/{docId} {
+      allow get: if isValidId(docId) && (isAdmin() || (resource != null && existing().isPublic == true));
+      allow list: if isAdmin() || existing().isPublic == true;
+
+      allow create: if isAdmin() &&
+        isValidId(docId) &&
+        isValidSalesLetterDocument(incoming(), docId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(docId) &&
+        isValidSalesLetterDocument(incoming(), docId) &&
+        incoming().docId == existing().docId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'kicker',
+          'blocks',
+          'updatedByUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    // Collection 8: /visualEditorDocs/{docId}
+    match /visualEditorDocs/{docId} {
+      allow get: if isValidId(docId) && (isAdmin() || (docId == 'published' && (resource == null || existing().isPublic == true)));
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(docId) &&
+        isValidVisualEditorDoc(incoming(), docId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(docId) &&
+        isValidVisualEditorDoc(incoming(), docId) &&
+        incoming().docId == existing().docId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'textStyles',
+          'mediaSettings',
+          'draftSnapshot',
+          'isPublic',
+          'updatedByUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(docId);
     }
   }
 }

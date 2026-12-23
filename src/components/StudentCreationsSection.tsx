@@ -4,15 +4,19 @@ import {
   Expand,
   Film,
   Megaphone,
+  Pencil,
   Sparkles,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { useOptionalVisualEditor } from '../context/VisualEditorContext';
 import { STUDENT_CREATION_CATEGORIES } from '../data/landingContent';
+import type { HeroOfferPresentation } from '../utils/heroOffer';
 import {
   SectionAssignmentRecord,
   getCloudinaryResponsiveImageAttrs,
   getOptimizedCloudinaryUrl,
+  resolveCroppedMediaFrame,
 } from '../utils/mediaLibrary';
 import {
   buildMediaCandidateUrls,
@@ -30,7 +34,10 @@ import {
   getBuiltInSectionStyling,
   type PageSectionConfig,
 } from '../utils/pageBuilder';
+import { getFocalPositionStyle } from '../utils/visualEditor';
+import { InlineBlocksAnchor } from './DynamicBlocksRenderer';
 import { EditorialSalesText } from './EditorialSalesText';
+import { EditableRichText } from './visual-editor/EditableRichText';
 import { STUDENT_CREATIONS_EDITORIAL_PRESET } from '../utils/editorialPresets';
 
 export type StudentCreationFilterKey =
@@ -39,6 +46,11 @@ export type StudentCreationFilterKey =
 export interface StudentCreationsSectionProps {
   assignments: Record<string, SectionAssignmentRecord>;
   dynamicStudentCreationRecords: SectionAssignmentRecord[];
+  whatsAppUrl?: string;
+  offer?: HeroOfferPresentation;
+  deadlineMs?: number | null;
+  serverClockOffsetMs?: number;
+  onOpenRecoveryModal?: () => void;
   copy?: ResolvedLandingCopy['studentCreations'];
   sectionConfig?: PageSectionConfig;
   topBlocks?: React.ReactNode;
@@ -134,6 +146,9 @@ const StudentCreationCard: React.FC<StudentCreationCardProps> = ({
   onMediaFailed,
   onOpenLightbox,
 }) => {
+  const ve = useOptionalVisualEditor();
+  const isActivelyEditing = Boolean(ve?.isActivelyEditing);
+  const mediaMeta = ve?.activeMediaSettings[item.slotId];
   const [candidateIndex, setCandidateIndex] = useState(0);
   const [mediaLoadError, setMediaLoadError] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
@@ -144,7 +159,8 @@ const StudentCreationCard: React.FC<StudentCreationCardProps> = ({
     setMediaLoadError(false);
   }, [item.assignment?.secureUrl, item.assignment?.resourceType]);
 
-  const live = hasLiveMedia(item.assignment) && !mediaLoadError;
+  const isHiddenMedia = Boolean(mediaMeta?.hidden);
+  const live = !isHiddenMedia && hasLiveMedia(item.assignment) && !mediaLoadError;
   const assignment = item.assignment;
   const isVideo = Boolean(live && assignment?.resourceType === 'video');
 
@@ -176,7 +192,7 @@ const StudentCreationCard: React.FC<StudentCreationCardProps> = ({
         : [],
     [isVideo, assignment]
   );
-  const posterUrl = posterCandidates[0] || '';
+  const posterUrl = mediaMeta?.posterUrl || posterCandidates[0] || '';
   const fullUrl =
     live && assignment
       ? getOptimizedCloudinaryUrl(assignment.secureUrl, {
@@ -184,11 +200,22 @@ const StudentCreationCard: React.FC<StudentCreationCardProps> = ({
         }) || assignment.secureUrl
       : '';
 
+  const frame = resolveCroppedMediaFrame({
+    url: assignment?.secureUrl,
+    explicitAspectRatio: mediaMeta?.aspectRatio,
+    customAspect: mediaMeta?.customAspect,
+    fallbackAspectRatio: isVideo ? '16:9' : 'auto',
+    explicitObjectFit: mediaMeta?.objectFit || assignment?.objectFit,
+    fallbackObjectFit: isVideo ? 'cover' : 'contain',
+  });
   const presentation = resolveSlotPresentation(assignment, {
-    focalPosition: 'center',
-    objectFit: 'contain',
+    focalPosition: mediaMeta?.focalPosition || 'center',
+    objectFit: frame.effectiveObjectFit,
     altText: item.title,
   });
+  const effectiveFit = frame.effectiveObjectFit;
+  const effectiveFocal =
+    mediaMeta?.focalPosition || assignment?.focalPosition || 'center';
 
   const handleCandidateError = () => {
     if (candidateIndex + 1 < mediaCandidates.length) {
@@ -211,6 +238,20 @@ const StudentCreationCard: React.FC<StudentCreationCardProps> = ({
     }
   };
 
+  const handleOpenMediaInspector = (e: React.MouseEvent) => {
+    if (!isActivelyEditing || !ve) return;
+    if ((e.target as HTMLElement).closest('button.student-playback-ctrl')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    ve.openMediaInspector({
+      kind: 'assignment',
+      slotId: item.slotId,
+      title: item.title,
+      defaultAspect: 'auto',
+      expectedType: 'any',
+    });
+  };
+
   return (
     <article
       data-slot-id={item.slotId}
@@ -218,10 +259,39 @@ const StudentCreationCard: React.FC<StudentCreationCardProps> = ({
       className="group overflow-hidden rounded-[22px] bg-[#1E2235] border border-white/10 hover:border-[#C8F542]/45 transition-colors flex flex-col justify-between shadow-lg"
     >
       <div
+        onClick={handleOpenMediaInspector}
+        style={
+          live
+            ? frame.cssAspectRatio
+              ? { aspectRatio: frame.cssAspectRatio }
+              : isVideo
+                ? { aspectRatio: '16 / 10' }
+                : undefined
+            : undefined
+        }
         className={`relative w-full overflow-hidden bg-[#101323] ${
-          live && !isVideo ? 'flex items-center justify-center' : 'aspect-[16/10]'
+          live && !isVideo
+            ? ''
+            : live && isVideo && frame.cssAspectRatio
+              ? ''
+              : 'aspect-[16/10]'
+        } ${
+          isActivelyEditing
+            ? 'cursor-pointer ring-1 ring-[#C8F542]/35 hover:ring-2 hover:ring-[#C8F542]'
+            : ''
         }`}
       >
+        {isActivelyEditing && (
+          <button
+            type="button"
+            onClick={handleOpenMediaInspector}
+            className="absolute top-3 left-3 z-30 inline-flex items-center gap-1.5 rounded-lg border border-[#C8F542] bg-[#101323]/92 px-2.5 py-1 text-[11px] font-bold text-[#C8F542] shadow-md cursor-pointer"
+          >
+            <Pencil className="h-3 w-3" aria-hidden="true" />
+            <span>{isHiddenMedia ? 'Hidden · Restore' : 'Edit Media'}</span>
+          </button>
+        )}
+
         {live && optimizedUrl ? (
           isVideo ? (
             <ViewportVideo
@@ -230,9 +300,10 @@ const StudentCreationCard: React.FC<StudentCreationCardProps> = ({
               src={optimizedUrl}
               posterUrl={posterUrl || undefined}
               alt={presentation.altText}
-              muted={isMuted}
-              loop
-              autoPlay
+              muted={mediaMeta?.muted ?? isMuted}
+              loop={mediaMeta?.loop ?? true}
+              autoPlay={mediaMeta?.autoPlay ?? true}
+              controls={mediaMeta?.controls ?? false}
               priority="low"
               className="h-full w-full"
               mediaClassName={`h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
@@ -248,7 +319,13 @@ const StudentCreationCard: React.FC<StudentCreationCardProps> = ({
               loading="lazy"
               decoding="async"
               onError={handleCandidateError}
-              className={`block w-full h-auto max-h-[560px] ${presentation.fitClass} ${presentation.focalClass}`}
+              style={{
+                objectFit: effectiveFit,
+                objectPosition: getFocalPositionStyle(effectiveFocal),
+              }}
+              className={
+                frame.cssAspectRatio ? 'block w-full h-full' : 'block w-full h-auto'
+              }
             />
           )
         ) : (
@@ -260,7 +337,11 @@ const StudentCreationCard: React.FC<StudentCreationCardProps> = ({
               {item.slotId}
             </p>
             <p className="mt-1.5 text-xs text-[#9BA3B8]/80 max-w-xs leading-relaxed">
-              {item.spec}
+              {isHiddenMedia
+                ? 'Media hidden. Click Edit Media to restore.'
+                : isActivelyEditing
+                  ? 'Click to upload or select image / video'
+                  : item.spec}
             </p>
           </div>
         )}
@@ -272,7 +353,7 @@ const StudentCreationCard: React.FC<StudentCreationCardProps> = ({
               type="button"
               onClick={handleToggleMute}
               aria-label={isMuted ? 'Unmute project video' : 'Mute project video'}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-white hover:bg-black/85 transition-colors cursor-pointer"
+              className="student-playback-ctrl inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-white hover:bg-black/85 transition-colors cursor-pointer"
             >
               {isMuted ? (
                 <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
@@ -291,7 +372,7 @@ const StudentCreationCard: React.FC<StudentCreationCardProps> = ({
                 })
               }
               aria-label={`Open ${item.title} in fullscreen preview`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-[#C8F542] hover:bg-black/85 transition-colors cursor-pointer"
+              className="student-playback-ctrl inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-[#C8F542] hover:bg-black/85 transition-colors cursor-pointer"
             >
               <Expand className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -311,13 +392,28 @@ const StudentCreationCard: React.FC<StudentCreationCardProps> = ({
           </span>
         </div>
 
-        <h3 className="text-lg font-extrabold text-[#F5F6F8] leading-snug">
-          {item.title}
-        </h3>
+        <EditableRichText
+          styleKey={`student_creation_${item.slotId}_title`}
+          value={item.title}
+          onChange={(val) =>
+            ve?.updateSlotAssignment(item.slotId, { assetTitle: val })
+          }
+          as="h3"
+          label="Project Title"
+          multiline={false}
+          className="text-lg font-extrabold text-[#F5F6F8] leading-snug"
+        />
 
-        <p className="text-sm text-[#9BA3B8] leading-relaxed">
-          {item.caption}
-        </p>
+        <EditableRichText
+          styleKey={`student_creation_${item.slotId}_caption`}
+          value={item.caption}
+          onChange={(val) =>
+            ve?.updateSlotAssignment(item.slotId, { altText: val })
+          }
+          as="p"
+          label="Project Caption"
+          className="text-sm text-[#9BA3B8] leading-relaxed"
+        />
       </div>
     </article>
   );
@@ -328,13 +424,18 @@ export const StudentCreationsSection: React.FC<StudentCreationsSectionProps> =
     ({
       assignments,
       dynamicStudentCreationRecords,
+      whatsAppUrl = '#pricing-and-offer',
+      offer,
+      deadlineMs,
+      serverClockOffsetMs,
+      onOpenRecoveryModal,
       copy = DEFAULT_STUDENT_CREATIONS_COPY,
       sectionConfig,
       topBlocks,
       bottomBlocks,
     }) => {
-      const [activeFilter, setActiveFilter] =
-        useState<StudentCreationFilterKey>('all');
+      const ve = useOptionalVisualEditor();
+      const isActivelyEditing = Boolean(ve?.isActivelyEditing);
       const [lightbox, setLightbox] = useState<LightboxMediaItem | null>(null);
       const [failedSlotIds, setFailedSlotIds] = useState<Set<string>>(
         () => new Set()
@@ -353,9 +454,13 @@ export const StudentCreationsSection: React.FC<StudentCreationsSectionProps> =
 
       const allProjects: StudentProjectItem[] = useMemo(() => {
         const canonical = copy.slots
-          .filter((slot) => assignments[slot.slotId]?.visible !== false)
+          .filter(
+            (slot) =>
+              isActivelyEditing || assignments[slot.slotId]?.visible !== false
+          )
           .map((slot, idx) => {
-            const rec = assignments[slot.slotId];
+            const rec: SectionAssignmentRecord | undefined =
+              assignments[slot.slotId];
             const catKey = resolveProjectCategory(rec, slot.categoryKey);
             return {
               key: slot.id,
@@ -363,8 +468,14 @@ export const StudentCreationsSection: React.FC<StudentCreationsSectionProps> =
               assignment: rec,
               categoryKey: catKey,
               categoryLabel: getFilterLabel(catKey),
-              title: rec?.assetTitle?.trim() || slot.label,
-              caption: rec?.altText?.trim() || slot.caption,
+              title:
+                typeof rec?.assetTitle === 'string'
+                  ? rec.assetTitle.trim()
+                  : slot.label,
+              caption:
+                typeof rec?.altText === 'string'
+                  ? rec.altText.trim()
+                  : slot.caption,
               spec: slot.spec,
               displayOrder: rec?.displayOrder ?? idx + 1,
             };
@@ -379,12 +490,13 @@ export const StudentCreationsSection: React.FC<StudentCreationsSectionProps> =
             categoryKey: catKey,
             categoryLabel: getFilterLabel(catKey),
             title:
-              rec.assetTitle?.trim() ||
-              rec.slotLabel ||
-              `Student Project ${canonical.length + idx + 1}`,
+              typeof rec.assetTitle === 'string'
+                ? rec.assetTitle.trim()
+                : rec.slotLabel || `Student Project ${canonical.length + idx + 1}`,
             caption:
-              rec.altText?.trim() ||
-              'Student project shared from inside Weekly AI Tools.',
+              typeof rec.altText === 'string'
+                ? rec.altText.trim()
+                : 'Student project shared from inside Weekly AI Tools.',
             spec: 'Uploaded via Student Proof Manager',
             displayOrder: rec.displayOrder ?? canonical.length + idx + 1,
           };
@@ -393,13 +505,18 @@ export const StudentCreationsSection: React.FC<StudentCreationsSectionProps> =
         const sorted = [...canonical, ...dynamic].sort(
           (a, b) => a.displayOrder - b.displayOrder
         );
-        return filterDisplayableProofItems(sorted, failedSlotIds);
-      }, [assignments, copy.slots, dynamicStudentCreationRecords, failedSlotIds]);
+        return isActivelyEditing
+          ? sorted
+          : filterDisplayableProofItems(sorted, failedSlotIds);
+      }, [
+        assignments,
+        copy.slots,
+        dynamicStudentCreationRecords,
+        failedSlotIds,
+        isActivelyEditing,
+      ]);
 
-      const filteredProjects =
-        activeFilter === 'all'
-          ? allProjects
-          : allProjects.filter((item) => item.categoryKey === activeFilter);
+      const filteredProjects = allProjects;
 
       return (
         <section
@@ -415,57 +532,43 @@ export const StudentCreationsSection: React.FC<StudentCreationsSectionProps> =
             </div>
           )}
           <div className="mx-auto max-w-6xl px-4 sm:px-8 lg:px-10">
-            {(!hidden.has('header') || !hidden.has('filters')) && (
-              <div className="flex flex-col items-center gap-6">
-                {!hidden.has('header') && (
-                  <EditorialSalesText
-                    kicker={copy.areaTag}
-                    headline={copy.title}
-                    headlineEmphasis={
-                      STUDENT_CREATIONS_EDITORIAL_PRESET.headlineEmphasis
-                    }
-                    paragraphs={copy.description}
-                    emphasisRules={
-                      STUDENT_CREATIONS_EDITORIAL_PRESET.emphasisRules
-                    }
-                    curatedOverrides={
-                      STUDENT_CREATIONS_EDITORIAL_PRESET.curatedOverrides
-                    }
-                    theme="dark"
-                    scale="section"
-                    statementSize="md"
-                    align="center"
-                    idPrefix="student-creations-intro"
+            {!hidden.has('header') && (
+              <div className="flex flex-col items-center">
+                <EditorialSalesText
+                  kicker={copy.areaTag}
+                  headline={copy.title}
+                  headlineEmphasis={
+                    STUDENT_CREATIONS_EDITORIAL_PRESET.headlineEmphasis
+                  }
+                  paragraphs={copy.description}
+                  emphasisRules={
+                    STUDENT_CREATIONS_EDITORIAL_PRESET.emphasisRules
+                  }
+                  curatedOverrides={
+                    STUDENT_CREATIONS_EDITORIAL_PRESET.curatedOverrides
+                  }
+                  theme="dark"
+                  scale="section"
+                  statementSize="md"
+                  align="center"
+                  idPrefix="student-creations-intro"
+                  editableFields={{
+                    kickerKey: 'student_creations_tag',
+                    headlineKey: 'student_creations_title',
+                    paragraphKeys: ['student_creations_description'],
+                    sectionId: sectionConfig?.sectionId,
+                  }}
+                />
+                {offer && (
+                  <InlineBlocksAnchor
+                    section={sectionConfig}
+                    afterElementId="student-creations-intro-end"
+                    whatsAppUrl={whatsAppUrl}
+                    offer={offer}
+                    deadlineMs={deadlineMs}
+                    serverClockOffsetMs={serverClockOffsetMs}
+                    onOpenRecoveryModal={onOpenRecoveryModal}
                   />
-                )}
-
-                {/* Category Filter Controls */}
-                {!hidden.has('filters') && (
-                  <div
-                    role="tablist"
-                    aria-label="Filter student projects by category"
-                    className="flex flex-wrap justify-center gap-2"
-                  >
-                    {STUDENT_CREATION_CATEGORIES.map((cat) => {
-                      const isSelected = activeFilter === cat.key;
-                      return (
-                        <button
-                          key={cat.key}
-                          role="tab"
-                          type="button"
-                          aria-selected={isSelected}
-                          onClick={() => setActiveFilter(cat.key)}
-                          className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                            isSelected
-                              ? 'bg-[#C8F542] text-[#101323]'
-                              : 'bg-[#1E2235] border border-white/10 text-[#9BA3B8] hover:text-white'
-                          }`}
-                        >
-                          {cat.label}
-                        </button>
-                      );
-                    })}
-                  </div>
                 )}
               </div>
             )}
@@ -493,6 +596,18 @@ export const StudentCreationsSection: React.FC<StudentCreationsSectionProps> =
                   <p className="mt-1 text-xs text-[#9BA3B8]">{copy.emptyNote}</p>
                 </div>
               )
+            )}
+
+            {offer && (
+              <InlineBlocksAnchor
+                section={sectionConfig}
+                afterElementId="student-creations-after-gallery"
+                whatsAppUrl={whatsAppUrl}
+                offer={offer}
+                deadlineMs={deadlineMs}
+                serverClockOffsetMs={serverClockOffsetMs}
+                onOpenRecoveryModal={onOpenRecoveryModal}
+              />
             )}
           </div>
 

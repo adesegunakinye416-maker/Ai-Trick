@@ -150,3 +150,43 @@ test('validateLandingCopyPayload enforces character limits and rejects non-strin
   assert.equal(good.valid, true);
   assert.equal(good.sanitized.overrides.hero_headline, 'Updated Hero Headline');
 });
+
+test('explicitly cleared paragraphs, headlines, badges, CTAs, and FAQs stay empty instead of reverting to default copy', () => {
+  const clearedOverrides = sanitizeLandingCopyOverrides({
+    hero_subheadline: '',
+    problem_intro_1: '',
+    problem_card_01_description: '',
+    solution_closing_message: '',
+    introducing_paragraph_1: '',
+    proof_feedback_1_badge: '',
+    pricing_card_highlight_1: '',
+    who_for_cta_label: '',
+    faq_1_question: '',
+    faq_1_answer: '',
+    final_cta_button: '',
+  });
+
+  assert.equal(clearedOverrides.hero_subheadline, '');
+  assert.equal(clearedOverrides.problem_intro_1, '');
+  assert.equal(clearedOverrides.who_for_cta_label, '');
+
+  const validated = validateLandingCopyPayload({
+    overrides: clearedOverrides,
+    updatedAt: 1700000000000,
+  });
+  assert.equal(validated.valid, true);
+  assert.equal(validated.sanitized.overrides.problem_intro_1, '');
+
+  const resolved = resolveLandingCopy(validated.sanitized.overrides);
+  assert.equal(resolved.hero.subheadline, '');
+  assert.equal(resolved.problem.introParagraphs[0], '');
+  assert.equal(resolved.problem.points[0].description, '');
+  assert.equal(resolved.solution.closing.message, '');
+  assert.equal(resolved.introducing.paragraphs[0], '');
+  assert.equal(resolved.proof.studentFeedback.slots[0].badgeLabel, '');
+  assert.equal(resolved.pricing.highlights[0], '');
+  assert.equal(resolved.whoItsFor.ctaLabel, '');
+  assert.equal(resolved.faq.items[0].question, '');
+  assert.equal(resolved.faq.items[0].answer, '');
+  assert.equal(resolved.finalCta.ctaLabel, '');
+});

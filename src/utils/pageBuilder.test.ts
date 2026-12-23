@@ -8,6 +8,7 @@ import {
   createDefaultPageSections,
   createNewBlock,
   getBuiltInSectionStyling,
+  insertPageBlockMediaAtCursor,
   isPaletteCustomized,
   resolvePageSections,
   sanitizePageBlock,
@@ -100,6 +101,31 @@ test('sanitizePageBlock preserves safe paired-images media slots and strips unsa
   assert.equal(sanitized?.rightMedia?.secureUrl, '');
 });
 
+test('sanitizePageBlock preserves attachedMedia, mediaLayout, and spaceAfter on text blocks', () => {
+  const txtBlock = createNewBlock('text', 'inline');
+  txtBlock.text = 'Write-up with attached visual';
+  txtBlock.spaceAfter = 'spacious';
+  txtBlock.mediaLayout = 'right';
+  txtBlock.mediaAspectRatio = '4:3';
+  txtBlock.attachedMedia = {
+    assetId: 'att_1',
+    publicId: 'weekly_ai_tools/clip',
+    secureUrl: 'https://res.cloudinary.com/demo/video/upload/v1/clip.mp4',
+    posterUrl: '',
+    resourceType: 'video',
+    title: 'Demo Video',
+    caption: 'Look how this plays',
+  };
+
+  const clean = sanitizePageBlock(txtBlock);
+  assert.ok(clean);
+  assert.equal(clean?.spaceAfter, 'spacious');
+  assert.equal(clean?.mediaLayout, 'right');
+  assert.equal(clean?.mediaAspectRatio, '4:3');
+  assert.equal(clean?.attachedMedia?.resourceType, 'video');
+  assert.equal(clean?.attachedMedia?.secureUrl, 'https://res.cloudinary.com/demo/video/upload/v1/clip.mp4');
+});
+
 test('resolvePageSections and validatePageLayoutPayload support reordering, hiding built-ins, and keeping custom sections', () => {
   const custom = createCustomSection('single-media-spotlight', 1);
   const defaults = createDefaultPageSections();
@@ -132,3 +158,114 @@ test('resolvePageSections and validatePageLayoutPayload support reordering, hidi
     assert.equal(sec.order, idx);
   });
 });
+
+test('resolvePageSections places telegram-community-proof directly after introducing-weekly-ai-tools for defaults and legacy saved orders', () => {
+  const defaults = createDefaultPageSections();
+  const introIdx = defaults.findIndex(
+    (s) => s.sectionId === 'introducing-weekly-ai-tools'
+  );
+  const tgIdx = defaults.findIndex((s) => s.sectionId === 'telegram-community-proof');
+  const stIdx = defaults.findIndex((s) => s.sectionId === 'student-testimonials');
+  assert.equal(introIdx, 3);
+  assert.equal(tgIdx, 4);
+  assert.ok(tgIdx < stIdx);
+
+  const legacySaved = defaults.map((sec) => {
+    if (sec.sectionId === 'the-solution') return { ...sec, order: 4, updatedAt: 1700000000000 };
+    if (sec.sectionId === 'student-creations') return { ...sec, order: 5, updatedAt: 1700000000000 };
+    if (sec.sectionId === 'telegram-community-proof') return { ...sec, order: 6, updatedAt: 1700000000000 };
+    if (sec.sectionId === 'student-testimonials') return { ...sec, order: 7, updatedAt: 1700000000000 };
+    return { ...sec, updatedAt: 1700000000000 };
+  });
+
+  const migrated = resolvePageSections(legacySaved);
+  assert.equal(
+    migrated.findIndex((s) => s.sectionId === 'introducing-weekly-ai-tools'),
+    3
+  );
+  assert.equal(
+    migrated.findIndex((s) => s.sectionId === 'telegram-community-proof'),
+    4
+  );
+  assert.equal(
+    migrated.findIndex((s) => s.sectionId === 'the-solution'),
+    5
+  );
+
+  // Newer explicit manual reorder after migration epoch must be respected
+  const manualLater = legacySaved.map((sec) =>
+    sec.sectionId === 'telegram-community-proof'
+      ? { ...sec, order: 7, updatedAt: 1800000000000 }
+      : sec.sectionId === 'student-testimonials'
+      ? { ...sec, order: 6, updatedAt: 1800000000000 }
+      : sec
+  );
+  const manualResolved = resolvePageSections(manualLater);
+  assert.equal(
+    manualResolved.findIndex((s) => s.sectionId === 'telegram-community-proof'),
+    7
+  );
+});
+
+test('insertPageBlockMediaAtCursor splits PageBlock text cleanly at the exact cursor line', () => {
+  const sections = createDefaultPageSections();
+  const txt = createNewBlock('text', 'inline');
+  txt.id = 'blk_txt_1';
+  txt.afterElementId = 'heroSub';
+  txt.text = 'Intro paragraph line.\nClosing paragraph line.';
+  txt.tone = 'lead';
+
+  const seeded = sections.map((sec) =>
+    sec.sectionId === 'hero' ? { ...sec, blocks: [txt] } : sec
+  );
+
+  // Cursor at offset 22 (right after 'Intro paragraph line.\n')
+  const { nextSections, insertedMediaBlock } = insertPageBlockMediaAtCursor(
+    seeded,
+    'hero',
+    'blk_txt_1',
+    22,
+    txt.text
+  );
+
+  assert.ok(insertedMediaBlock);
+  const heroBlocks = nextSections.find((s) => s.sectionId === 'hero')!.blocks;
+  assert.equal(heroBlocks.length, 3);
+  assert.equal(heroBlocks[0].id, 'blk_txt_1');
+  assert.equal(heroBlocks[0].text, 'Intro paragraph line.');
+  assert.equal(heroBlocks[1].type, 'single-media');
+  assert.equal(heroBlocks[1].id, insertedMediaBlock!.id);
+  assert.equal(heroBlocks[1].placement, 'inline');
+  assert.equal(heroBlocks[1].afterElementId, 'heroSub');
+  assert.equal(heroBlocks[2].type, 'text');
+  assert.equal(heroBlocks[2].text, 'Closing paragraph line.');
+  assert.equal(heroBlocks[2].tone, 'lead');
+});
+
+test('sanitizePageBlock preserves explicitly cleared heading, text, and CTA button labels', () => {
+  const headingBlk = sanitizePageBlock({
+    id: 'blk_h1',
+    type: 'heading',
+    placement: 'bottom',
+    kicker: '',
+    heading: '',
+  });
+  const textBlk = sanitizePageBlock({
+    id: 'blk_t1',
+    type: 'text',
+    placement: 'bottom',
+    text: '',
+  });
+  const ctaBlk = sanitizePageBlock({
+    id: 'blk_c1',
+    type: 'cta',
+    placement: 'bottom',
+    ctaLabel: '',
+  });
+
+  assert.equal(headingBlk?.kicker, '');
+  assert.equal(headingBlk?.heading, '');
+  assert.equal(textBlk?.text, '');
+  assert.equal(ctaBlk?.ctaLabel, '');
+});
+

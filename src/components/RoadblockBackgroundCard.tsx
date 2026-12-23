@@ -1,14 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Pencil } from 'lucide-react';
+import { useOptionalVisualEditor } from '../context/VisualEditorContext';
 import { ProblemPoint, splitHighlightedTitle } from '../data/landingContent';
 import {
   SectionAssignmentRecord,
   getCloudinaryResponsiveImageAttrs,
+  resolveCroppedMediaFrame,
 } from '../utils/mediaLibrary';
 import {
   buildMediaCandidateUrls,
   buildPosterCandidateUrls,
 } from '../utils/mediaFallback';
+import { getFocalPositionStyle } from '../utils/visualEditor';
 import { resolveSlotPresentation } from '../utils/websiteMediaManager';
+import { EditableRichText } from './visual-editor/EditableRichText';
 import { ViewportVideo } from './ViewportVideo';
 
 export interface RoadblockBackgroundCardProps {
@@ -20,15 +25,23 @@ export const RoadblockBackgroundCard: React.FC<RoadblockBackgroundCardProps> = R
   point,
   assignment,
 }) => {
+  const ve = useOptionalVisualEditor();
+  const isActivelyEditing = Boolean(ve?.isActivelyEditing);
+  const mediaMeta = ve?.activeMediaSettings[point.slotId];
+
   const cardRef = useRef<HTMLElement | null>(null);
   const [hasEntered, setHasEntered] = useState(false);
   const [candidateIndex, setCandidateIndex] = useState(0);
   const [mediaLoadError, setMediaLoadError] = useState(false);
+  const [naturalAspectRatio, setNaturalAspectRatio] = useState<string | undefined>(
+    undefined
+  );
 
   useEffect(() => {
     setCandidateIndex(0);
     setMediaLoadError(false);
-  }, [assignment?.secureUrl, assignment?.resourceType]);
+    setNaturalAspectRatio(undefined);
+  }, [assignment?.secureUrl, assignment?.resourceType, mediaMeta?.posterUrl]);
 
   useEffect(() => {
     const node = cardRef.current;
@@ -71,6 +84,7 @@ export const RoadblockBackgroundCard: React.FC<RoadblockBackgroundCardProps> = R
     Boolean(
       assignment &&
         assignment.visible !== false &&
+        !mediaMeta?.hidden &&
         assignment.assignedAssetId &&
         assignment.secureUrl
     ) && !mediaLoadError;
@@ -102,13 +116,28 @@ export const RoadblockBackgroundCard: React.FC<RoadblockBackgroundCardProps> = R
     () => (isVideo && assignment ? buildPosterCandidateUrls(assignment, null, 720) : []),
     [isVideo, assignment]
   );
-  const optimizedPoster = posterCandidates[0] || '';
+  const optimizedPoster = mediaMeta?.posterUrl || posterCandidates[0] || '';
+
+  const frame = resolveCroppedMediaFrame({
+    url: hasLiveMedia && !isVideo ? assignment?.secureUrl : undefined,
+    explicitAspectRatio: mediaMeta?.aspectRatio,
+    customAspect: mediaMeta?.customAspect,
+    fallbackAspectRatio: 'auto',
+    explicitObjectFit: mediaMeta?.objectFit || assignment?.objectFit,
+    fallbackObjectFit: 'cover',
+  });
 
   const presentation = resolveSlotPresentation(assignment, {
-    focalPosition: 'center',
-    objectFit: 'cover',
+    focalPosition: mediaMeta?.focalPosition || 'center',
+    objectFit: frame.effectiveObjectFit,
     altText: point.title,
   });
+
+  const effectiveFocal = getFocalPositionStyle(
+    mediaMeta?.focalPosition || assignment?.focalPosition || 'center'
+  );
+  const resolvedCardAspectRatio =
+    hasLiveMedia && !isVideo ? frame.cssAspectRatio || naturalAspectRatio : undefined;
 
   const handleCandidateError = () => {
     if (candidateIndex + 1 < mediaCandidates.length) {
@@ -139,7 +168,16 @@ export const RoadblockBackgroundCard: React.FC<RoadblockBackgroundCardProps> = R
       data-entrance-direction={point.entranceDirection}
       data-entered={hasEntered ? 'true' : 'false'}
       data-has-background-image={hasLiveMedia && Boolean(activeMediaUrl) ? 'true' : 'false'}
-      className={`roadblock-card-motion relative overflow-hidden rounded-2xl bg-[#121629] border ${borderAccentClass} min-h-[280px] sm:min-h-[320px] lg:min-h-[348px] flex flex-col justify-between shadow-lg ${entranceClass}`}
+      style={
+        resolvedCardAspectRatio
+          ? { aspectRatio: resolvedCardAspectRatio }
+          : undefined
+      }
+      className={`roadblock-card-motion relative overflow-hidden rounded-2xl bg-[#121629] border ${borderAccentClass} ${
+        resolvedCardAspectRatio
+          ? ''
+          : 'min-h-[280px] sm:min-h-[320px] lg:min-h-[348px]'
+      } flex flex-col justify-between shadow-lg ${entranceClass}`}
     >
       {/* 1. Full-Bleed Background Media or Atmospheric Editorial Surface */}
       {hasLiveMedia && assignment && activeMediaUrl ? (
@@ -149,6 +187,10 @@ export const RoadblockBackgroundCard: React.FC<RoadblockBackgroundCardProps> = R
             src={activeMediaUrl}
             posterUrl={optimizedPoster || undefined}
             alt={presentation.altText}
+            autoPlay={mediaMeta?.autoPlay ?? true}
+            muted={mediaMeta?.muted ?? true}
+            loop={mediaMeta?.loop ?? true}
+            controls={mediaMeta?.controls ?? false}
             priority="normal"
             className="absolute inset-0 h-full w-full"
             mediaClassName={`h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
@@ -160,13 +202,24 @@ export const RoadblockBackgroundCard: React.FC<RoadblockBackgroundCardProps> = R
             srcSet={responsiveImage?.srcSet}
             sizes={responsiveImage?.sizes}
             alt={presentation.altText}
-            width={960}
-            height={640}
             referrerPolicy="no-referrer"
             loading="lazy"
             decoding="async"
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                setNaturalAspectRatio(`${img.naturalWidth} / ${img.naturalHeight}`);
+              }
+            }}
             onError={handleCandidateError}
-            className={`absolute inset-0 h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
+            style={{
+              objectFit:
+                !frame.cssAspectRatio && naturalAspectRatio
+                  ? 'cover'
+                  : frame.effectiveObjectFit,
+              objectPosition: effectiveFocal,
+            }}
+            className="absolute inset-0 h-full w-full"
           />
         )
       ) : (
@@ -192,28 +245,70 @@ export const RoadblockBackgroundCard: React.FC<RoadblockBackgroundCardProps> = R
         className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#050711] via-[#070A16]/86 to-[#070A16]/20"
       />
 
+      {isActivelyEditing && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            ve?.openMediaInspector({
+              kind: 'assignment',
+              slotId: point.slotId,
+              title: `${point.title} Background`,
+              expectedType: 'any',
+              defaultAspect: 'auto',
+            });
+          }}
+          className="relative z-20 m-3 self-end inline-flex items-center gap-1.5 rounded-lg border border-[#C8F542] bg-[#101323]/92 px-2.5 py-1 text-[11px] font-bold text-[#C8F542] shadow-lg cursor-pointer"
+        >
+          <Pencil className="h-3 w-3" aria-hidden="true" />
+          <span>Edit Background Media</span>
+        </button>
+      )}
+
       {/* Top breathing space */}
       <div aria-hidden="true" className="pt-4 sm:pt-5" />
 
       {/* 3. Bottom-Left Editorial Copy Overlay */}
-      <div className="relative z-10 mt-auto p-5 sm:p-7 lg:p-8 pt-10 sm:pt-14 text-left max-w-xl">
-        <span
-          aria-hidden="true"
-          className={`block h-1 w-9 rounded-full ${accentRuleClass}`}
-        />
+      {(isActivelyEditing ||
+        point.title.trim().length > 0 ||
+        point.description.trim().length > 0) && (
+        <div className="relative z-10 mt-auto p-5 sm:p-7 lg:p-8 pt-10 sm:pt-14 text-left max-w-xl">
+          <span
+            aria-hidden="true"
+            className={`block h-1 w-9 rounded-full ${accentRuleClass}`}
+          />
 
-        <h3 className="mt-3.5 text-xl sm:text-2xl lg:text-[26px] font-extrabold tracking-tight text-white leading-[1.2] [text-shadow:0_2px_16px_rgba(0,0,0,0.75)] text-balance">
-          {titleParts.before}
-          {titleParts.highlight && (
-            <span className="text-[#C8F542]">{titleParts.highlight}</span>
-          )}
-          {titleParts.after}
-        </h3>
+          <EditableRichText
+            fieldKey={`problem_card_${point.number}_title`}
+            value={point.title}
+            as="h3"
+            label={`Card ${point.number} Title`}
+            multiline={false}
+            className="mt-3.5 text-xl sm:text-2xl lg:text-[26px] font-extrabold tracking-tight text-white leading-[1.2] [text-shadow:0_2px_16px_rgba(0,0,0,0.75)] text-balance"
+            renderReadContent={(txt, defaultNode) => {
+              if (/[*_={]/.test(txt)) return defaultNode;
+              return (
+                <>
+                  {titleParts.before}
+                  {titleParts.highlight && (
+                    <span className="text-[#C8F542]">{titleParts.highlight}</span>
+                  )}
+                  {titleParts.after}
+                </>
+              );
+            }}
+          />
 
-        <p className="mt-3 text-sm sm:text-[15px] text-[#E6EAF4]/92 leading-relaxed [text-shadow:0_1px_10px_rgba(0,0,0,0.65)]">
-          {point.description}
-        </p>
-      </div>
+          <EditableRichText
+            fieldKey={`problem_card_${point.number}_description`}
+            value={point.description}
+            as="p"
+            label={`Card ${point.number} Description`}
+            className="mt-3 text-sm sm:text-[15px] text-[#E6EAF4]/92 leading-relaxed [text-shadow:0_1px_10px_rgba(0,0,0,0.65)]"
+          />
+        </div>
+      )}
     </article>
   );
 });

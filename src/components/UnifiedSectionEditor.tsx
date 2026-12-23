@@ -27,6 +27,7 @@ import {
   sanitizeLandingCopyOverrides,
 } from '../utils/landingCopy';
 import {
+  MediaAssetRecord,
   MediaFocalPosition,
   MediaObjectFit,
   SectionAssignmentRecord,
@@ -42,6 +43,19 @@ import {
 } from '../utils/websiteMediaManager';
 import { snapshotBrowserFile } from '../utils/cloudinaryUploadClient';
 import { PROBLEM_POINTS, PROOF_AREAS, SOLUTION_CARDS } from '../data/landingContent';
+import {
+  collectAfterProofCards,
+  collectBeforeProofCards,
+  MAX_BEFORE_AFTER_COPY_PAIRS,
+  type BeforeAfterSingleCard,
+  type ProofGalleryCard,
+  type ProofPhase,
+} from '../utils/beforeAfterPairs';
+import type {
+  Section2SalesLetterDocument,
+  Section2SeedMediaOptions,
+} from '../utils/section2SalesLetter';
+import { Section2SalesLetterEditor } from './Section2SalesLetterEditor';
 
 import aiVideoWorldDesktop from '../assets/images/ai_video_world_1080.webp';
 import aiImagePortraitDesktop from '../assets/images/ai_image_portrait_800.webp';
@@ -108,10 +122,24 @@ export interface UnifiedSectionEditorProps {
   ) => void;
   onClearSlot: (slotDef: SectionSlotDefinition) => void;
   onAddDynamicSlot: (
-    group: 'proof-feedback' | 'proof-creation' | 'proof-screenshot'
+    group:
+      | 'owner-highlight'
+      | 'introducing-comparison'
+      | 'proof-feedback'
+      | 'proof-creation'
+      | 'proof-screenshot'
   ) => SectionSlotDefinition | void;
+  onAddBeforeAfterCard?: () => SectionSlotDefinition | void;
+  onDeleteBeforeAfterCard?: (card: BeforeAfterSingleCard) => void;
+  onAddProofCard?: (phase: ProofPhase) => SectionSlotDefinition | void;
+  onDeleteProofCard?: (card: ProofGalleryCard) => void;
   onUploadBatchToGroup?: (
-    group: 'proof-feedback' | 'proof-creation' | 'proof-screenshot',
+    group:
+      | 'owner-highlight'
+      | 'introducing-comparison'
+      | 'proof-feedback'
+      | 'proof-creation'
+      | 'proof-screenshot',
     files: File[],
     onProgress: (info: { current: number; total: number; percent: number }) => void
   ) => Promise<{
@@ -121,6 +149,17 @@ export interface UnifiedSectionEditorProps {
     createdSlotIds: string[];
   }>;
   onJumpToOffers?: () => void;
+  section2SalesLetter?: Section2SalesLetterDocument | null;
+  section2FallbackSeed?: Section2SeedMediaOptions;
+  savingSection2?: boolean;
+  mediaAssets?: MediaAssetRecord[];
+  onPublishSection2?: (
+    doc: Section2SalesLetterDocument
+  ) => Promise<{ ok: boolean; message: string; document?: Section2SalesLetterDocument }>;
+  onUploadFileForSection2?: (
+    file: File,
+    onProgress: (percent: number) => void
+  ) => Promise<{ ok: boolean; asset?: MediaAssetRecord; error?: string }>;
 }
 
 const FIELD_BY_KEY = new Map<string, LandingCopyFieldDefinition>(
@@ -298,7 +337,18 @@ const SlotMediaPanel: React.FC<SlotMediaPreviewCardProps> = ({
 
       {/* Visual Frame */}
       <div
-        className={`relative w-full overflow-hidden rounded-xl border border-[#F5F6F8]/12 bg-[#0C0E1B] flex items-center justify-center ${previewFrameHeightClass}`}
+        className={`relative w-full overflow-hidden rounded-xl border border-[#F5F6F8]/12 bg-[#0C0E1B] flex items-center justify-center ${
+          isCropped || (activeType === 'image' && activeUrl)
+            ? ''
+            : previewFrameHeightClass
+        }`}
+        style={(() => {
+          const crop =
+            activeType === 'image' && activeUrl
+              ? parseCloudinaryCropFromUrl(activeUrl)
+              : null;
+          return crop ? { aspectRatio: `${crop.width} / ${crop.height}` } : undefined;
+        })()}
       >
         {activeType === 'video' && activeUrl ? (
           <video
@@ -328,7 +378,11 @@ const SlotMediaPanel: React.FC<SlotMediaPreviewCardProps> = ({
             alt={cardTitleForCrop || slotDef.slotLabel}
             referrerPolicy="no-referrer"
             loading="lazy"
-            className="w-full h-full max-h-[280px] object-contain"
+            className={
+              isCropped
+                ? 'w-full h-full object-cover'
+                : 'w-full h-auto max-h-[320px] object-contain'
+            }
           />
         ) : (
           <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
@@ -660,26 +714,32 @@ const DynamicSlotTextForm: React.FC<DynamicExperienceTextFormProps> = ({
   onSaveText,
 }) => {
   const [caption, setCaption] = useState(
-    assignment?.assetTitle || slotDef.slotLabel
+    typeof assignment?.assetTitle === 'string'
+      ? assignment.assetTitle
+      : slotDef.slotLabel
   );
   const [badge, setBadge] = useState(
-    assignment?.altText &&
-      assignment.altText.length <= 28 &&
-      !assignment.altText.startsWith('http')
-      ? assignment.altText
+    typeof assignment?.altText === 'string'
+      ? assignment.altText.length <= 28 && !assignment.altText.startsWith('http')
+        ? assignment.altText
+        : ''
       : 'Member Feedback'
   );
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
 
   useEffect(() => {
-    setCaption(assignment?.assetTitle || slotDef.slotLabel);
-    if (
-      assignment?.altText &&
-      assignment.altText.length <= 28 &&
-      !assignment.altText.startsWith('http')
-    ) {
-      setBadge(assignment.altText);
+    setCaption(
+      typeof assignment?.assetTitle === 'string'
+        ? assignment.assetTitle
+        : slotDef.slotLabel
+    );
+    if (typeof assignment?.altText === 'string') {
+      setBadge(
+        assignment.altText.length <= 28 && !assignment.altText.startsWith('http')
+          ? assignment.altText
+          : ''
+      );
     }
   }, [assignment?.assetTitle, assignment?.altText, slotDef.slotLabel]);
 
@@ -688,7 +748,7 @@ const DynamicSlotTextForm: React.FC<DynamicExperienceTextFormProps> = ({
     setStatus(null);
     const res = await onSaveText(slotDef, {
       assetTitle: caption.trim().slice(0, 160),
-      altText: badge.trim().slice(0, 28) || 'Member Feedback',
+      altText: badge.trim().slice(0, 28),
     });
     setSaving(false);
     setStatus(res.ok ? 'Saved write-up live.' : res.error || 'Could not save.');
@@ -769,8 +829,18 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
   onMoveSlotOrder,
   onClearSlot,
   onAddDynamicSlot,
+  onAddBeforeAfterCard,
+  onDeleteBeforeAfterCard,
+  onAddProofCard,
+  onDeleteProofCard,
   onUploadBatchToGroup,
   onJumpToOffers,
+  section2SalesLetter = null,
+  section2FallbackSeed,
+  savingSection2 = false,
+  mediaAssets = [],
+  onPublishSection2,
+  onUploadFileForSection2,
 }) => {
   const [draftValues, setDraftValues] = useState<Record<string, string>>(() =>
     buildDraftMap(savedOverrides)
@@ -780,8 +850,8 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
     text: string;
   } | null>(null);
   const [proofFilter, setProofFilter] = useState<
-    'all' | 'experiences' | 'creations' | 'telegram' | 'headings'
-  >('all');
+    'sales-letter' | 'all' | 'experiences' | 'creations' | 'telegram' | 'headings'
+  >('sales-letter');
   const [pricingTab, setPricingTab] = useState<
     'pricing' | 'steps' | 'faq' | 'cta-footer' | 'search'
   >('pricing');
@@ -790,6 +860,22 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
     null
   );
   const batchExperienceInputRef = useRef<HTMLInputElement | null>(null);
+  const batchHighlightInputRef = useRef<HTMLInputElement | null>(null);
+  const [batchHighlightState, setBatchHighlightState] = useState<{
+    active: boolean;
+    current: number;
+    total: number;
+    percent: number;
+    error: string | null;
+    successText: string | null;
+  }>({
+    active: false,
+    current: 0,
+    total: 0,
+    percent: 0,
+    error: null,
+    successText: null,
+  });
   const [batchUploadState, setBatchUploadState] = useState<{
     active: boolean;
     current: number;
@@ -825,12 +911,105 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
   }, [pendingScrollSlotId, allSlots.length]);
 
   const handleAddAndFocusSlot = (
-    group: 'proof-feedback' | 'proof-creation' | 'proof-screenshot'
+    group:
+      | 'owner-highlight'
+      | 'introducing-comparison'
+      | 'proof-feedback'
+      | 'proof-creation'
+      | 'proof-screenshot'
   ) => {
     const created = onAddDynamicSlot(group);
     if (created && created.slotId) {
       setPendingScrollSlotId(created.slotId);
     }
+  };
+
+  const handleBatchHighlightsChosen = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const inputEl = e.currentTarget;
+    const picked = inputEl.files ? Array.from(inputEl.files) : [];
+    if (picked.length === 0 || !onUploadBatchToGroup) return;
+
+    setBatchHighlightState({
+      active: true,
+      current: 1,
+      total: picked.length,
+      percent: 4,
+      error: null,
+      successText: null,
+    });
+
+    const safeFiles: File[] = [];
+    try {
+      for (const rawFile of picked) {
+        const snapshotted = await snapshotBrowserFile(rawFile);
+        const validation = validateMediaUploadFile(snapshotted, 'any');
+        if (!validation.valid) {
+          inputEl.value = '';
+          setBatchHighlightState({
+            active: false,
+            current: 0,
+            total: 0,
+            percent: 0,
+            error: `${rawFile.name}: ${validation.error || 'Unsupported file.'}`,
+            successText: null,
+          });
+          return;
+        }
+        safeFiles.push(snapshotted);
+      }
+    } catch (err) {
+      inputEl.value = '';
+      setBatchHighlightState({
+        active: false,
+        current: 0,
+        total: 0,
+        percent: 0,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Could not read one of the selected files. Please try again.',
+        successText: null,
+      });
+      return;
+    }
+
+    inputEl.value = '';
+
+    const result = await onUploadBatchToGroup(
+      'owner-highlight',
+      safeFiles,
+      ({ current, total, percent }) => {
+        setBatchHighlightState((prev) => ({
+          ...prev,
+          active: true,
+          current,
+          total,
+          percent,
+        }));
+      }
+    );
+
+    if (result.createdSlotIds.length > 0) {
+      setPendingScrollSlotId(
+        result.createdSlotIds[result.createdSlotIds.length - 1]
+      );
+    }
+
+    setBatchHighlightState({
+      active: false,
+      current: 0,
+      total: 0,
+      percent: 0,
+      error: result.ok ? null : result.error || 'One or more uploads failed.',
+      successText:
+        result.uploadedCount > 0
+          ? `Added ${result.uploadedCount} highlight ${
+              result.uploadedCount === 1 ? 'visual' : 'visuals'
+            } below "Over 3,000 students...".`
+          : null,
+    });
   };
 
   const handleBatchExperienceChosen = async (
@@ -1263,12 +1442,47 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
         .filter((s): s is SectionSlotDefinition => Boolean(s))
     );
 
+    const highlightSlots = sortByOrder(
+      allSlots.filter((s) => s.slotId.startsWith('owner-highlight-'))
+    );
+
     return (
       <div className="space-y-6">
         {saveBar}
 
+        {/* Quick Jump Links for Problem Section (mobile friendly) */}
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href="#admin-problem-intro"
+            className="rounded-lg border border-[#F5F6F8]/15 bg-[#161A2E] px-3 py-1.5 text-xs font-semibold text-[#F5F6F8] hover:border-[#C8F542]/45"
+          >
+            Problem Intro
+          </a>
+          <a
+            href="#admin-owner-highlight-gallery"
+            className="rounded-lg border border-[#C8F542]/45 bg-[#C8F542]/10 px-3 py-1.5 text-xs font-bold text-[#C8F542] hover:bg-[#C8F542]/20"
+          >
+            Below &ldquo;Over 3,000 students...&rdquo; Cards ({highlightSlots.length})
+          </a>
+          <a
+            href="#admin-owner-brand-card"
+            className="rounded-lg border border-[#F5F6F8]/15 bg-[#161A2E] px-3 py-1.5 text-xs font-semibold text-[#F5F6F8] hover:border-[#C8F542]/45"
+          >
+            Owner &amp; Brand Story
+          </a>
+          <a
+            href="#admin-problem-roadblocks"
+            className="rounded-lg border border-[#F5F6F8]/15 bg-[#161A2E] px-3 py-1.5 text-xs font-semibold text-[#F5F6F8] hover:border-[#C8F542]/45"
+          >
+            6 Roadblock Cards
+          </a>
+        </div>
+
         {/* Section Intro */}
-        <section className="rounded-2xl border border-[#F5F6F8]/12 bg-[#161A2E] p-5 sm:p-6 space-y-4">
+        <section
+          id="admin-problem-intro"
+          className="scroll-mt-24 rounded-2xl border border-[#F5F6F8]/12 bg-[#161A2E] p-5 sm:p-6 space-y-4"
+        >
           <div className="border-b border-[#F5F6F8]/10 pb-3">
             <p className="text-xs font-mono-num text-[#C8F542]">
               Section 02 · The Problem
@@ -1301,8 +1515,112 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
           </div>
         </section>
 
+        {/* Dedicated Prominent Card: Image Cards Below "Over 3,000 students..." Achievements */}
+        <section
+          id="admin-owner-highlight-gallery"
+          className="scroll-mt-24 rounded-2xl border border-[#C8F542]/40 bg-[#161A2E] p-5 sm:p-6 space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F5F6F8]/10 pb-4">
+            <div>
+              <p className="text-xs font-mono-num text-[#C8F542]">
+                Below &ldquo;Over 3,000 students...&rdquo; Achievements ({highlightSlots.length}{' '}
+                {highlightSlots.length === 1 ? 'Card' : 'Cards'})
+              </p>
+              <h2 className="mt-1 text-lg font-bold text-[#F5F6F8]">
+                Image Cards Below &ldquo;Over 3,000 students...&rdquo;
+              </h2>
+              <p className="mt-0.5 text-xs text-[#9BA3B8]">
+                Upload, replace, crop, reorder, or keep adding as many wide highlight image cards as you want right below your achievements list.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onUploadBatchToGroup && (
+                <>
+                  <input
+                    ref={batchHighlightInputRef}
+                    type="file"
+                    multiple
+                    accept="image/*,video/*"
+                    onChange={handleBatchHighlightsChosen}
+                    className="sr-only"
+                  />
+                  <button
+                    type="button"
+                    disabled={batchHighlightState.active}
+                    onClick={() => batchHighlightInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8F542]/45 bg-[#101323] px-3 py-2 text-xs font-bold text-[#C8F542] hover:bg-[#C8F542]/10 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                  >
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {batchHighlightState.active
+                        ? `Uploading ${batchHighlightState.current}/${batchHighlightState.total}...`
+                        : 'Upload Multiple'}
+                    </span>
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => handleAddAndFocusSlot('owner-highlight')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8F542] px-3.5 py-2 text-xs font-extrabold text-[#101323] hover:bg-[#d4f862] cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Add Highlight Image</span>
+              </button>
+            </div>
+          </div>
+
+          {batchHighlightState.error && (
+            <div className="rounded-xl border border-red-500/35 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
+              {batchHighlightState.error}
+            </div>
+          )}
+          {batchHighlightState.successText && (
+            <div className="rounded-xl border border-[#C8F542]/35 bg-[#C8F542]/10 px-3.5 py-2.5 text-xs text-[#C8F542]">
+              {batchHighlightState.successText}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {highlightSlots.map((hSlot, idx) => (
+              <div
+                key={hSlot.slotId}
+                data-unified-card={hSlot.slotId}
+                className="rounded-xl border border-[#F5F6F8]/10 bg-[#101323]/70 p-4 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-[#F5F6F8]">
+                    Highlight Image Card {String(idx + 1).padStart(2, '0')}
+                  </p>
+                  {hSlot.isDynamic && (
+                    <span className="text-[10px] font-mono-num uppercase text-[#C8F542]">
+                      Added Card
+                    </span>
+                  )}
+                </div>
+                <SlotMediaPanel
+                  slotDef={hSlot}
+                  assignment={assignments[hSlot.slotId]}
+                  aspectHint="16:9"
+                  cardTitleForCrop={`Wide Achievement Highlight ${idx + 1}`}
+                  orderedSiblings={highlightSlots}
+                  siblingIndex={idx}
+                  onMoveOrder={onMoveSlotOrder}
+                  onUploadFile={onUploadFileToSlot}
+                  onOpenLibrary={onOpenAssetPicker}
+                  onOpenCrop={onOpenCropModal}
+                  onOpenPreview={onOpenPreview}
+                  onToggleVisible={onToggleSlotVisible}
+                  onUpdatePresentation={onUpdateSlotPresentation}
+                  onClearSlot={onClearSlot}
+                />
+              </div>
+            ))}
+          </div>
+        </section>
+
         {/* Paired 6 Roadblock Cards (Background Visual + Card Copy Side-by-Side) */}
-        <section className="space-y-4">
+        <section id="admin-problem-roadblocks" className="scroll-mt-24 space-y-4">
           <div className="px-1">
             <h2 className="text-base font-bold text-[#F5F6F8]">
               Roadblock Cards (Image + Write-Up Side-by-Side)
@@ -1468,53 +1786,17 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
                 rows={4}
               />
 
-              {/* 2 Highlight Images Directly Below Achievements */}
-              {(() => {
-                const highlightSlots = sortByOrder(
-                  ['owner-highlight-image-1', 'owner-highlight-image-2']
-                    .map((id) => slotMap.get(id))
-                    .filter((s): s is SectionSlotDefinition => Boolean(s))
-                );
-                if (highlightSlots.length === 0) return null;
-                return (
-                  <div className="pt-4 border-t border-[#F5F6F8]/10 space-y-3">
-                    <div>
-                      <p className="text-xs font-mono-num text-[#C8F542]">
-                        Below &ldquo;Over 3,000 students...&rdquo; Achievements
-                      </p>
-                      <p className="text-xs text-[#9BA3B8]">
-                        Upload up to 2 highlight pictures to appear side-by-side right underneath your achievements list.
-                      </p>
-                    </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {highlightSlots.map((hSlot, idx) => (
-                        <div
-                          key={hSlot.slotId}
-                          data-unified-card={hSlot.slotId}
-                          className="rounded-xl border border-[#F5F6F8]/10 bg-[#101323]/70 p-3.5 space-y-2"
-                        >
-                          <p className="text-xs font-bold text-[#F5F6F8]">
-                            Achievement Highlight Photo {idx + 1}
-                          </p>
-                          <SlotMediaPanel
-                            slotDef={hSlot}
-                            assignment={assignments[hSlot.slotId]}
-                            aspectHint="4:3"
-                            cardTitleForCrop={`Achievement Highlight ${idx + 1}`}
-                            onUploadFile={onUploadFileToSlot}
-                            onOpenLibrary={onOpenAssetPicker}
-                            onOpenCrop={onOpenCropModal}
-                            onOpenPreview={onOpenPreview}
-                            onToggleVisible={onToggleSlotVisible}
-                            onUpdatePresentation={onUpdateSlotPresentation}
-                            onClearSlot={onClearSlot}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })()}
+              <div className="pt-2 flex items-center justify-between gap-3 border-t border-[#F5F6F8]/10">
+                <span className="text-xs text-[#9BA3B8]">
+                  Editing the image cards below &ldquo;Over 3,000 students...&rdquo;?
+                </span>
+                <a
+                  href="#admin-owner-highlight-gallery"
+                  className="text-xs font-bold text-[#C8F542] hover:underline whitespace-nowrap"
+                >
+                  Open Highlight Image Cards ↑
+                </a>
+              </div>
             </div>
           </div>
         </article>
@@ -1550,12 +1832,248 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
   // 3. SOLUTION SECTION (INTRO + 4 RESOURCE CARDS WITH VISUALS + WEEKLY BOX)
   // =========================================================================
   if (sectionTab === 'solution-section') {
+    const beforeProofCards = collectBeforeProofCards(allSlots, assignments);
+    const afterProofCards = collectAfterProofCards(allSlots, assignments);
+
+    const renderAdminProofPanel = (
+      phase: ProofPhase,
+      cards: ProofGalleryCard[]
+    ) => {
+      const isBefore = phase === 'before';
+      const sideKey = isBefore ? 'before' : 'after';
+      const panelTitle = isBefore ? 'Before Proof' : 'After Proof';
+      const panelDesc = isBefore
+        ? 'Add student screenshots from BEFORE they got access to Weekly AI Tools. Cards automatically match each image’s exact shape and size.'
+        : 'Add student results and visuals showing what they created AFTER getting access. Cards automatically match each image’s exact shape and size.';
+      const eyebrowKey = isBefore
+        ? 'introducing_ba_eyebrow'
+        : 'introducing_after_eyebrow';
+      const headlineKey = isBefore
+        ? 'introducing_ba_headline'
+        : 'introducing_after_headline';
+      const descKey = isBefore
+        ? 'introducing_ba_description'
+        : 'introducing_after_description';
+      const addLabel = isBefore
+        ? 'Add Before Proof Screenshot'
+        : 'Add After Proof Result';
+
+      return (
+        <section
+          id={isBefore ? 'admin-before-proof-section' : 'admin-after-proof-section'}
+          className="scroll-mt-24 rounded-2xl border border-[#C8F542]/30 bg-[#161A2E] p-5 sm:p-6 space-y-5"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F5F6F8]/10 pb-4">
+            <div>
+              <p className="text-xs font-mono-num text-[#C8F542]">
+                Introducing Weekly AI Tools · {panelTitle} ({cards.length}{' '}
+                {cards.length === 1 ? 'Card' : 'Cards'})
+              </p>
+              <h2 className="mt-1 text-lg font-bold text-[#F5F6F8]">
+                {panelTitle} Gallery
+              </h2>
+              <p className="text-xs text-[#9BA3B8] mt-1">{panelDesc}</p>
+            </div>
+            {unsavedKeysCount > 0 && (
+              <button
+                type="button"
+                disabled={savingCopy}
+                onClick={handlePublish}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#C8F542] px-4 py-2 text-xs font-bold text-[#101323] hover:bg-[#d4f862] disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{savingCopy ? 'Saving...' : 'Save Text Changes'}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-[#F5F6F8]/10 bg-[#101323]/60 p-4 space-y-3">
+            <p className="text-xs font-mono-num uppercase tracking-[0.14em] text-[#C8F542]">
+              {panelTitle} Header &amp; Description
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <CopyFieldInput
+                fieldKey={eyebrowKey}
+                draftValues={draftValues}
+                onChange={handleFieldChange}
+              />
+              <CopyFieldInput
+                fieldKey={headlineKey}
+                draftValues={draftValues}
+                onChange={handleFieldChange}
+              />
+            </div>
+            <CopyFieldInput
+              fieldKey={descKey}
+              draftValues={draftValues}
+              onChange={handleFieldChange}
+              rows={2}
+            />
+          </div>
+
+          <div className="space-y-4">
+            {cards.map((card, idx) => {
+              const cardNum = card.itemNumber || idx + 1;
+              const targetSlot = slotMap.get(card.slotId);
+              const effectiveAssignment = assignments[card.slotId];
+              const hasPerCardCopyFields =
+                cardNum <= MAX_BEFORE_AFTER_COPY_PAIRS;
+              const titleKey =
+                cardNum === 1
+                  ? `introducing_ba_${sideKey}_label`
+                  : `introducing_ba_pair_${cardNum}_${sideKey}_label`;
+              const noteKey =
+                cardNum === 1
+                  ? `introducing_ba_${sideKey}_note`
+                  : `introducing_ba_pair_${cardNum}_${sideKey}_note`;
+
+              return (
+                <div
+                  key={card.itemKey}
+                  data-unified-card={`${phase}-proof-card-${cardNum}`}
+                  className="rounded-xl border border-[#F5F6F8]/12 bg-[#101323]/75 p-4 space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F5F6F8]/10 pb-2.5">
+                    <div>
+                      <span className="text-xs font-mono-num font-bold text-[#C8F542]">
+                        {panelTitle} {String(cardNum).padStart(2, '0')}
+                      </span>
+                      <p className="text-[11px] text-[#9BA3B8]">
+                        Card follows the uploaded image’s exact size and ratio.
+                      </p>
+                    </div>
+                    {card.isDynamic &&
+                      (onDeleteProofCard || onDeleteBeforeAfterCard) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onDeleteProofCard) {
+                              onDeleteProofCard(card);
+                            } else if (onDeleteBeforeAfterCard) {
+                              onDeleteBeforeAfterCard({
+                                itemKey: card.itemKey,
+                                itemNumber: card.itemNumber,
+                                isDynamic: card.isDynamic,
+                                slotId: card.slotId,
+                                displayOrder: card.displayOrder,
+                              });
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-300 hover:bg-red-500/20 cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Remove Card</span>
+                        </button>
+                      )}
+                  </div>
+
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+                    <div className="xl:col-span-6">
+                      {targetSlot && (
+                        <SlotMediaPanel
+                          slotDef={targetSlot}
+                          assignment={effectiveAssignment}
+                          aspectHint="auto"
+                          cardTitleForCrop={`${panelTitle} ${cardNum}`}
+                          onUploadFile={onUploadFileToSlot}
+                          onOpenLibrary={onOpenAssetPicker}
+                          onOpenCrop={onOpenCropModal}
+                          onOpenPreview={onOpenPreview}
+                          onToggleVisible={onToggleSlotVisible}
+                          onUpdatePresentation={onUpdateSlotPresentation}
+                          onClearSlot={onClearSlot}
+                        />
+                      )}
+                    </div>
+
+                    {hasPerCardCopyFields && (
+                      <div className="xl:col-span-6 space-y-3">
+                        <CopyFieldInput
+                          fieldKey={titleKey}
+                          draftValues={draftValues}
+                          onChange={handleFieldChange}
+                          labelOverride={`${panelTitle} ${cardNum} Title (Optional)`}
+                          helperOverride="Leave blank to show only the image cleanly."
+                        />
+                        <CopyFieldInput
+                          fieldKey={noteKey}
+                          draftValues={draftValues}
+                          onChange={handleFieldChange}
+                          labelOverride={`${panelTitle} ${cardNum} Note (Optional)`}
+                          rows={3}
+                          helperOverride="Optional caption displayed under this image."
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {(onAddProofCard || (isBefore && onAddBeforeAfterCard)) && (
+            <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const created = onAddProofCard
+                    ? onAddProofCard(phase)
+                    : isBefore && onAddBeforeAfterCard
+                    ? onAddBeforeAfterCard()
+                    : undefined;
+                  if (created) {
+                    const num = cards.length + 1;
+                    setPendingScrollSlotId(`${phase}-proof-card-${num}`);
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#C8F542] px-4 py-2.5 text-xs sm:text-sm font-extrabold text-[#101323] hover:bg-[#d4f862] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{addLabel}</span>
+              </button>
+            </div>
+          )}
+        </section>
+      );
+    };
+
     return (
       <div className="space-y-6">
         {saveBar}
 
+        {/* Quick Jump Links for Solution Sections (mobile friendly) */}
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href="#admin-solution-intro"
+            className="rounded-lg border border-[#F5F6F8]/15 bg-[#161A2E] px-3 py-1.5 text-xs font-semibold text-[#F5F6F8] hover:border-[#C8F542]/45"
+          >
+            Solution Intro
+          </a>
+          <a
+            href="#admin-before-proof-section"
+            className="rounded-lg border border-[#C8F542]/40 bg-[#C8F542]/10 px-3 py-1.5 text-xs font-bold text-[#C8F542] hover:bg-[#C8F542]/20"
+          >
+            Before Proof ({beforeProofCards.length})
+          </a>
+          <a
+            href="#admin-after-proof-section"
+            className="rounded-lg border border-[#C8F542]/40 bg-[#C8F542]/10 px-3 py-1.5 text-xs font-bold text-[#C8F542] hover:bg-[#C8F542]/20"
+          >
+            After Proof ({afterProofCards.length})
+          </a>
+          <a
+            href="#admin-solution-cards"
+            className="rounded-lg border border-[#F5F6F8]/15 bg-[#161A2E] px-3 py-1.5 text-xs font-semibold text-[#F5F6F8] hover:border-[#C8F542]/45"
+          >
+            4 AI Resource Cards
+          </a>
+        </div>
+
         {/* Solution Intro */}
-        <section className="rounded-2xl border border-[#F5F6F8]/12 bg-[#161A2E] p-5 sm:p-6 space-y-4">
+        <section
+          id="admin-solution-intro"
+          className="scroll-mt-24 rounded-2xl border border-[#F5F6F8]/12 bg-[#161A2E] p-5 sm:p-6 space-y-4"
+        >
           <div className="border-b border-[#F5F6F8]/10 pb-3">
             <p className="text-xs font-mono-num text-[#C8F542]">
               Section 03 · The Solution
@@ -1588,59 +2106,11 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
           </div>
         </section>
 
-        {/* Searchable Telegram Archive — 2 Full-Width Image Cards */}
-        {(() => {
-          const archiveSlots = sortByOrder(
-            ['introducing-archive-image-1', 'introducing-archive-image-2']
-              .map((id) => slotMap.get(id))
-              .filter((s): s is SectionSlotDefinition => Boolean(s))
-          );
-          if (archiveSlots.length === 0) return null;
-          return (
-            <section className="rounded-2xl border border-[#C8F542]/25 bg-[#161A2E] p-5 sm:p-6 space-y-4">
-              <div className="border-b border-[#F5F6F8]/10 pb-3">
-                <p className="text-xs font-mono-num text-[#C8F542]">
-                  Introducing Weekly AI Tools · Under &ldquo;Searchable Telegram Archive&rdquo;
-                </p>
-                <h2 className="mt-1 text-lg font-bold text-[#F5F6F8]">
-                  Two Full-Width Visual Cards (Side-by-Side)
-                </h2>
-                <p className="text-xs text-[#9BA3B8]">
-                  Displayed side-by-side edge-to-edge across the full width of the website right beneath &ldquo;03 · Searchable Telegram Archive&rdquo;.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {archiveSlots.map((aSlot, idx) => (
-                  <div
-                    key={aSlot.slotId}
-                    data-unified-card={aSlot.slotId}
-                    className="rounded-xl border border-[#F5F6F8]/10 bg-[#101323]/70 p-4 space-y-2.5"
-                  >
-                    <p className="text-xs font-bold text-[#F5F6F8]">
-                      Archive Full-Width Card {idx + 1}
-                    </p>
-                    <SlotMediaPanel
-                      slotDef={aSlot}
-                      assignment={assignments[aSlot.slotId]}
-                      aspectHint="16:9"
-                      cardTitleForCrop={`Archive Visual Card ${idx + 1}`}
-                      onUploadFile={onUploadFileToSlot}
-                      onOpenLibrary={onOpenAssetPicker}
-                      onOpenCrop={onOpenCropModal}
-                      onOpenPreview={onOpenPreview}
-                      onToggleVisible={onToggleSlotVisible}
-                      onUpdatePresentation={onUpdateSlotPresentation}
-                      onClearSlot={onClearSlot}
-                    />
-                  </div>
-                ))}
-              </div>
-            </section>
-          );
-        })()}
+        {renderAdminProofPanel('before', beforeProofCards)}
+        {renderAdminProofPanel('after', afterProofCards)}
 
         {/* Paired 4 AI Resource Cards */}
-        <section className="space-y-4">
+        <section id="admin-solution-cards" className="scroll-mt-24 space-y-4">
           <div className="px-1">
             <h2 className="text-base font-bold text-[#F5F6F8]">
               AI Resource Showcase Cards (Playable Video / Media + Write-Up)
@@ -1810,26 +2280,27 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
 
     return (
       <div className="space-y-6">
-        {saveBar}
+        {proofFilter !== 'sales-letter' && saveBar}
 
         {/* Sub-filter bar */}
         <div className="rounded-2xl border border-[#F5F6F8]/12 bg-[#161A2E] p-3.5 flex flex-wrap items-center gap-2">
           {(
             [
-              { id: 'all', label: 'All Proof Areas' },
+              { id: 'sales-letter', label: 'Section 2 Sales Letter' },
               {
                 id: 'experiences',
                 label: `Member Experiences (${proofExperienceSlots.length})`,
               },
               {
-                id: 'creations',
-                label: `What AI Can Create (${proofCreationSlots.length})`,
-              },
-              {
                 id: 'telegram',
                 label: `Inside the Channel (${proofTelegramSlots.length})`,
               },
+              {
+                id: 'creations',
+                label: `Legacy Creation Slots (${proofCreationSlots.length})`,
+              },
               { id: 'headings', label: 'Intro & Closing Banner' },
+              { id: 'all', label: 'All Legacy Proof Areas' },
             ] as const
           ).map((tab) => (
             <button
@@ -1846,6 +2317,33 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
             </button>
           ))}
         </div>
+
+        {/* SECTION 2 GOOGLE DOCS-STYLE SALES LETTER WORKSPACE */}
+        {proofFilter === 'sales-letter' &&
+          onPublishSection2 &&
+          onUploadFileForSection2 && (
+            <Section2SalesLetterEditor
+              savedDocument={section2SalesLetter}
+              fallbackSeed={
+                section2FallbackSeed || {
+                  assignments,
+                  dynamicCreationRecords: Object.values(assignments)
+                    .filter(
+                      (rec) =>
+                        rec &&
+                        rec.slotId.startsWith('proof-creation-extra-') &&
+                        rec.visible !== false &&
+                        Boolean(rec.secureUrl)
+                    )
+                    .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)),
+                }
+              }
+              saving={savingSection2}
+              mediaAssets={mediaAssets}
+              onPublishDocument={onPublishSection2}
+              onUploadFileForSection2={onUploadFileForSection2}
+            />
+          )}
 
         {/* Section Header & Closing Banner Copy */}
         {(proofFilter === 'all' || proofFilter === 'headings') && (

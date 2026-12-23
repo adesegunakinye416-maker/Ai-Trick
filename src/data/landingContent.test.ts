@@ -38,10 +38,10 @@ test('PUBLIC_SECTION_ORDER contains all 13 conversion-focused sections in exact 
     'ai-visual-showcase',
     'the-problem',
     'introducing-weekly-ai-tools',
+    'telegram-community-proof',
     'the-solution',
     'student-creations',
     'student-testimonials',
-    'telegram-community-proof',
     'who-its-for',
     'what-members-receive',
     'pricing-and-offer',
@@ -301,10 +301,7 @@ test('All copy across Hero, Problem, Solution, Proof, Pricing, FAQ, and Final CT
     assert.equal(emojiRegex.test(creation.useCases), false);
   }
   assert.equal(emojiRegex.test(INTRODUCING_WEEKLY_AI_TOOLS_COPY.headline), false);
-  for (const pillar of INTRODUCING_WEEKLY_AI_TOOLS_COPY.pillars) {
-    assert.equal(emojiRegex.test(pillar.title), false);
-    assert.equal(emojiRegex.test(pillar.description), false);
-  }
+  assert.equal(INTRODUCING_WEEKLY_AI_TOOLS_COPY.pillars.length, 0);
   assert.equal(emojiRegex.test(PROOF_AREAS.studentCreations.title), false);
   assert.equal(emojiRegex.test(PROOF_AREAS.studentCreations.description), false);
   assert.equal(STUDENT_CREATION_CATEGORIES.length, 4);

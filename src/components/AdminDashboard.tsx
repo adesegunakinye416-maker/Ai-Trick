@@ -48,6 +48,7 @@ import {
   Bell,
   FileText,
   Crop,
+  Pencil,
 } from 'lucide-react';
 import {
   auth,
@@ -80,7 +81,15 @@ import {
   computeAdminOverviewMetrics,
   mergeCanonicalAndDynamicSlots,
   buildDynamicSlotDefinition,
+  parseCloudinaryCropFromUrl,
 } from '../utils/mediaLibrary';
+import {
+  buildBeforeAfterSingleSlotDefinition,
+  buildProofCardSlotDefinition,
+  type BeforeAfterSingleCard,
+  type ProofGalleryCard,
+  type ProofPhase,
+} from '../utils/beforeAfterPairs';
 import {
   DEFAULT_HERO_OFFER_CONFIG,
   HERO_OFFER_STORAGE_KEY,
@@ -115,7 +124,7 @@ import {
   UnifiedEditorSectionTab,
   UnifiedSectionEditor,
 } from './UnifiedSectionEditor';
-import { ImageCropModal } from './ImageCropModal';
+import { ImageCropModal, type CropApplyResult } from './ImageCropModal';
 import { StudentProofManager } from './StudentProofManager';
 import {
   DEFAULT_PAGE_LAYOUT_PAYLOAD,
@@ -132,9 +141,18 @@ import {
   PageBlockMediaTarget,
   PageBuilderAdminPanel,
 } from './PageBuilderAdminPanel';
+import {
+  SECTION2_SALES_LETTER_DOC_ID,
+  SECTION2_SALES_LETTER_STORAGE_KEY,
+  Section2SalesLetterDocument,
+  sanitizeSection2SalesLetterDocument,
+  saveLocalSection2SalesLetter,
+  validateSection2SalesLetterDocument,
+} from '../utils/section2SalesLetter';
 
 export interface AdminDashboardProps {
   onNavigatePublic: () => void;
+  onNavigateVisualEditor?: () => void;
 }
 
 interface CloudinaryServerStatus {
@@ -150,10 +168,14 @@ interface CloudinaryServerStatus {
 
 const LOCAL_ASSETS_STORAGE_KEY = 'weekly_ai_tools_admin_assets_v1';
 const LOCAL_ASSIGNMENTS_STORAGE_KEY = 'weekly_ai_tools_admin_assignments_v1';
+const PUBLIC_ASSIGNMENTS_CACHE_KEY = 'weekly_ai_tools_public_assignments_v1';
+const LOCAL_DELETED_ASSETS_KEY = 'weekly_ai_tools_deleted_assets_v1';
+const LOCAL_DELETED_SLOTS_KEY = 'weekly_ai_tools_deleted_slots_v1';
 const LOCAL_CLOUDINARY_CFG_KEY = 'weekly_ai_tools_cloudinary_public_cfg_v1';
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onNavigatePublic,
+  onNavigateVisualEditor,
 }) => {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -380,6 +402,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const pageLayoutUpdatedAtRef = useRef(pageLayoutPayload.updatedAt);
   pageLayoutUpdatedAtRef.current = pageLayoutPayload.updatedAt;
 
+  // Section 2 editable sales-letter document state (null = dynamic seed fallback until saved)
+  const [section2SalesLetterDoc, setSection2SalesLetterDoc] =
+    useState<Section2SalesLetterDocument | null>(() => {
+      if (typeof window === 'undefined') return null;
+      try {
+        const raw = window.localStorage.getItem(
+          SECTION2_SALES_LETTER_STORAGE_KEY
+        );
+        if (!raw) return null;
+        return sanitizeSection2SalesLetterDocument(JSON.parse(raw));
+      } catch {
+        return null;
+      }
+    });
+  const [savingSection2, setSavingSection2] = useState(false);
+  const section2UpdatedAtRef = useRef(section2SalesLetterDoc?.updatedAt ?? 0);
+  section2UpdatedAtRef.current = section2SalesLetterDoc?.updatedAt ?? 0;
+
   const isAuthorizedCloudAdmin =
     Boolean(user) &&
     user?.emailVerified === true &&
@@ -451,6 +491,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return unsub;
   }, []);
 
+  useEffect(() => {
+    if (!canAccessDashboard) return;
+    try {
+      window.sessionStorage.setItem('weekly_ai_admin_session', 'active');
+    } catch {}
+  }, [canAccessDashboard]);
+
   // Fetch Cloudinary server status
   const refreshCloudinaryStatus = async () => {
     setCheckingCloudinary(true);
@@ -505,10 +552,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         snapshot.forEach((docSnap) => {
           cloudList.push(docSnap.data() as MediaAssetRecord);
         });
+        const toUpdatedMs = (rawUpdated: unknown): number => {
+          if (typeof rawUpdated === 'number' && Number.isFinite(rawUpdated)) {
+            return rawUpdated;
+          }
+          if (
+            rawUpdated &&
+            typeof (rawUpdated as { toMillis?: () => number }).toMillis ===
+              'function'
+          ) {
+            return (rawUpdated as { toMillis: () => number }).toMillis();
+          }
+          if (typeof rawUpdated === 'string') {
+            return Date.parse(rawUpdated) || 0;
+          }
+          return 0;
+        };
         setAssets((prevLocal) => {
+          let deletedAssets: Record<string, number> = {};
+          try {
+            const raw = window.localStorage.getItem(LOCAL_DELETED_ASSETS_KEY);
+            deletedAssets = raw ? JSON.parse(raw) : {};
+          } catch {}
           const map = new Map<string, MediaAssetRecord>();
-          prevLocal.forEach((item) => map.set(item.id, item));
-          cloudList.forEach((item) => map.set(item.id, item));
+          prevLocal.forEach((item) => {
+            const delAt = deletedAssets[item.id] || 0;
+            if (delAt > 0 && delAt >= toUpdatedMs(item.updatedAt)) return;
+            map.set(item.id, item);
+          });
+          cloudList.forEach((item) => {
+            const delAt = deletedAssets[item.id] || 0;
+            const updatedMs = toUpdatedMs(item.updatedAt);
+            if (delAt > 0 && delAt >= updatedMs) return;
+            map.set(item.id, item);
+          });
           const merged = Array.from(map.values());
           try {
             window.localStorage.setItem(
@@ -537,6 +614,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const unsubAssignments = onSnapshot(
       assignmentsQuery,
       (snapshot) => {
+        const toUpdatedMs = (rawUpdated: unknown): number => {
+          if (typeof rawUpdated === 'number' && Number.isFinite(rawUpdated)) {
+            return rawUpdated;
+          }
+          if (
+            rawUpdated &&
+            typeof (rawUpdated as { toMillis?: () => number }).toMillis ===
+              'function'
+          ) {
+            return (rawUpdated as { toMillis: () => number }).toMillis();
+          }
+          if (typeof rawUpdated === 'string') {
+            return Date.parse(rawUpdated) || 0;
+          }
+          return 0;
+        };
         const cloudMap: Record<string, SectionAssignmentRecord> = {};
         snapshot.forEach((docSnap) => {
           const data = docSnap.data() as SectionAssignmentRecord;
@@ -544,10 +637,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             cloudMap[data.slotId] = data;
           }
         });
-        setAssignments((prevLocal) => ({
-          ...prevLocal,
-          ...cloudMap,
-        }));
+        setAssignments((prevLocal) => {
+          let deletedSlots: Record<string, number> = {};
+          try {
+            const raw = window.localStorage.getItem(LOCAL_DELETED_SLOTS_KEY);
+            deletedSlots = raw ? JSON.parse(raw) : {};
+          } catch {}
+          const next: Record<string, SectionAssignmentRecord> = { ...prevLocal };
+          Object.entries(cloudMap).forEach(([slotId, cloudRec]) => {
+            const cloudUpdatedMs = toUpdatedMs(cloudRec.updatedAt);
+            const delAt = deletedSlots[slotId] || 0;
+            if (delAt > 0 && delAt >= cloudUpdatedMs) {
+              return;
+            }
+            const localRec = prevLocal[slotId];
+            if (localRec && toUpdatedMs(localRec.updatedAt) > cloudUpdatedMs) {
+              return;
+            }
+            next[slotId] = cloudRec;
+          });
+          return next;
+        });
       },
       (error) => {
         if (isAuthorizedCloudAdmin) {
@@ -782,10 +892,58 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
     );
 
+    // Load Section 2 sales letter document from server API and Firestore
+    fetch('/api/section2-sales-letter')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data || !data.saved || !data.document) return;
+        const { sanitized } = validateSection2SalesLetterDocument(data.document);
+        if (sanitized.updatedAt < section2UpdatedAtRef.current) return;
+        section2UpdatedAtRef.current = sanitized.updatedAt;
+        setSection2SalesLetterDoc(sanitized);
+        saveLocalSection2SalesLetter(sanitized);
+      })
+      .catch(() => {});
+
+    const section2Query = query(
+      collection(db, 'salesLetterDocuments'),
+      where('docId', '==', SECTION2_SALES_LETTER_DOC_ID),
+      where('isPublic', '==', true),
+      limit(1)
+    );
+    const unsubSection2 = onSnapshot(
+      section2Query,
+      (snapshot) => {
+        if (snapshot.empty) return;
+        const snap = snapshot.docs[0];
+        const raw = snap.data() as Record<string, unknown>;
+        const ts =
+          raw?.updatedAt &&
+          typeof (raw.updatedAt as { toMillis?: () => number }).toMillis ===
+            'function'
+            ? (raw.updatedAt as { toMillis: () => number }).toMillis()
+            : typeof raw?.updatedAt === 'number'
+              ? (raw.updatedAt as number)
+              : Date.now();
+        if (ts < section2UpdatedAtRef.current) return;
+        const { sanitized } = validateSection2SalesLetterDocument({
+          ...raw,
+          updatedAt: ts,
+        });
+        section2UpdatedAtRef.current = sanitized.updatedAt;
+        setSection2SalesLetterDoc(sanitized);
+        saveLocalSection2SalesLetter(sanitized);
+      },
+      (err) => {
+        console.warn('Section 2 sales letter listener warning:', err);
+      }
+    );
+
     return () => {
       unsubNotifications();
       unsubLandingCopy();
       unsubPageSections();
+      unsubSection2();
     };
   }, [authReady, canAccessDashboard]);
 
@@ -932,7 +1090,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // =========================================================================
   const applyMediaPatchToBuilderBlock = (
     target: PageBlockMediaTarget,
-    mediaPatch: Partial<PageBlockMediaSlot>
+    mediaPatch: Partial<PageBlockMediaSlot>,
+    blockPatch?: { aspectRatio?: 'auto' | '16:9' | '4:3' | '1:1' | '9:16' }
   ) => {
     setBuilderDraftSections((prev) =>
       prev.map((sec) => {
@@ -952,9 +1111,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               ...(prevSlot || createEmptyMediaSlot()),
               ...mediaPatch,
             };
-            if (target.side === 'left') return { ...blk, leftMedia: mergedSlot };
-            if (target.side === 'right') return { ...blk, rightMedia: mergedSlot };
-            return { ...blk, media: mergedSlot };
+            const aspectUpdate = blockPatch?.aspectRatio
+              ? target.side === 'single'
+                ? { aspectRatio: blockPatch.aspectRatio }
+                : (target.side === 'left' || target.side === 'right') &&
+                    blockPatch.aspectRatio !== 'auto'
+                  ? { pairedAspectRatio: blockPatch.aspectRatio }
+                  : {}
+              : {};
+            if (target.side === 'left') {
+              return { ...blk, ...aspectUpdate, leftMedia: mergedSlot };
+            }
+            if (target.side === 'right') {
+              return { ...blk, ...aspectUpdate, rightMedia: mergedSlot };
+            }
+            return { ...blk, ...aspectUpdate, media: mergedSlot };
           }),
         };
       })
@@ -1211,6 +1382,113 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const handlePublishSection2SalesLetter = async (
+    nextDoc: Section2SalesLetterDocument
+  ): Promise<{
+    ok: boolean;
+    message: string;
+    document?: Section2SalesLetterDocument;
+  }> => {
+    const validation = validateSection2SalesLetterDocument({
+      ...nextDoc,
+      docId: SECTION2_SALES_LETTER_DOC_ID,
+      isPublic: true,
+      updatedAt: Date.now(),
+    });
+    if (!validation.valid) {
+      return { ok: false, message: validation.errors.join(' ') };
+    }
+
+    const sanitizedDoc = validation.sanitized;
+    setSavingSection2(true);
+    try {
+      let syncedCloud = false;
+
+      if (user && isAuthorizedCloudAdmin) {
+        const docPath = `salesLetterDocuments/${SECTION2_SALES_LETTER_DOC_ID}`;
+        const docRef = doc(
+          db,
+          'salesLetterDocuments',
+          SECTION2_SALES_LETTER_DOC_ID
+        );
+        const cleanBlocks = JSON.parse(JSON.stringify(sanitizedDoc.blocks));
+        try {
+          const existingSnap = await getDoc(docRef);
+          if (existingSnap.exists()) {
+            await updateDoc(docRef, {
+              kicker: sanitizedDoc.kicker,
+              blocks: cleanBlocks,
+              updatedByUid: user.uid,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await setDoc(docRef, {
+              docId: SECTION2_SALES_LETTER_DOC_ID,
+              kicker: sanitizedDoc.kicker,
+              blocks: cleanBlocks,
+              isPublic: true,
+              updatedByUid: user.uid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          syncedCloud = true;
+        } catch (fsErr) {
+          handleFirestoreError(fsErr, OperationType.WRITE, docPath);
+        }
+      }
+
+      const headers = await getAdminAuthHeaders();
+      const res = await fetch('/api/section2-sales-letter', {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(sanitizedDoc),
+      });
+
+      let savedFinal = sanitizedDoc;
+      if (res.ok) {
+        const payload = (await res.json()) as {
+          saved?: boolean;
+          document?: Section2SalesLetterDocument;
+        };
+        if (payload?.document) {
+          savedFinal = validateSection2SalesLetterDocument(
+            payload.document
+          ).sanitized;
+        }
+      } else if (!syncedCloud) {
+        const errPayload = await res.json().catch(() => ({}));
+        throw new Error(
+          errPayload.error ||
+            `Could not publish Section 2 sales letter (${res.status}).`
+        );
+      }
+
+      section2UpdatedAtRef.current = savedFinal.updatedAt;
+      setSection2SalesLetterDoc(savedFinal);
+      saveLocalSection2SalesLetter(savedFinal);
+
+      const stripCount = savedFinal.blocks.filter(
+        (b) => b.type === 'video-strip'
+      ).length;
+      const summary = `Published Section 2 sales letter (${savedFinal.blocks.length} blocks · ${stripCount} animated video ${stripCount === 1 ? 'strip' : 'strips'}).`;
+      setUploadStatusMsg({ type: 'success', text: summary });
+      return { ok: true, message: summary, document: savedFinal };
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Failed to publish Section 2 sales letter.';
+      setUploadStatusMsg({ type: 'error', text: msg });
+      return { ok: false, message: msg };
+    } finally {
+      setSavingSection2(false);
+    }
+  };
+
   const handlePublishCourseNotifications = async (
     nextConfig: CourseNotificationsConfig
   ): Promise<{ ok: boolean; message: string }> => {
@@ -1410,6 +1688,82 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return headers;
   };
 
+  const syncAssignmentsToServer = async (params: {
+    upserts?: Record<string, SectionAssignmentRecord>;
+    deletes?: string[];
+  }) => {
+    const now = Date.now();
+    const deleteIds = params.deletes || [];
+    const upserts = params.upserts || {};
+
+    try {
+      const rawDeleted = window.localStorage.getItem(LOCAL_DELETED_SLOTS_KEY);
+      const deletedMap: Record<string, number> = rawDeleted
+        ? JSON.parse(rawDeleted)
+        : {};
+      deleteIds.forEach((id) => {
+        deletedMap[id] = now;
+      });
+      Object.entries(upserts).forEach(([id, rec]) => {
+        if (rec && rec.visible !== false && rec.secureUrl && rec.resourceType !== 'none') {
+          delete deletedMap[id];
+        } else {
+          deletedMap[id] = now;
+        }
+      });
+      window.localStorage.setItem(
+        LOCAL_DELETED_SLOTS_KEY,
+        JSON.stringify(deletedMap)
+      );
+    } catch {}
+
+    try {
+      const rawPublic = window.localStorage.getItem(PUBLIC_ASSIGNMENTS_CACHE_KEY);
+      const publicMap: Record<string, SectionAssignmentRecord> = rawPublic
+        ? JSON.parse(rawPublic)
+        : {};
+      deleteIds.forEach((id) => {
+        delete publicMap[id];
+      });
+      Object.entries(upserts).forEach(([id, rec]) => {
+        if (rec && rec.visible !== false && rec.secureUrl && rec.resourceType !== 'none') {
+          publicMap[id] = rec;
+        } else {
+          delete publicMap[id];
+        }
+      });
+      window.localStorage.setItem(
+        PUBLIC_ASSIGNMENTS_CACHE_KEY,
+        JSON.stringify(publicMap)
+      );
+    } catch {}
+
+    try {
+      window.dispatchEvent(
+        new CustomEvent('weekly-ai-tools-assignments-updated', {
+          detail: { deletedSlotIds: deleteIds },
+        })
+      );
+    } catch {}
+
+    try {
+      const headers = await getAdminAuthHeaders();
+      await fetch('/api/section-assignments/sync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...headers,
+        },
+        body: JSON.stringify({
+          upserts,
+          deletes: deleteIds,
+        }),
+      });
+    } catch {
+      // ignore offline sync warning; localStorage + Firestore handle fallback
+    }
+  };
+
   // Merge canonical 24 slots with any dynamically created carousel/gallery slots
   const allSlots = mergeCanonicalAndDynamicSlots(
     LANDING_PAGE_MEDIA_SLOTS,
@@ -1451,11 +1805,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       updatedAt: nowMs,
     };
 
-    const nextAssignments = {
-      ...assignments,
+    updateLocalAssignments((prev) => ({
+      ...prev,
       [slotDef.slotId]: localRecord,
-    };
-    persistLocalAssignments(nextAssignments);
+    }));
 
     if (user && isAuthorizedCloudAdmin) {
       try {
@@ -1468,6 +1821,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         );
       }
     }
+
+    await syncAssignmentsToServer(
+      asset
+        ? { upserts: { [slotDef.slotId]: localRecord } }
+        : { deletes: [slotDef.slotId] }
+    );
 
     setAssignModalSlot(null);
     setAssigningFromAsset(null);
@@ -1482,6 +1841,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Add an extra dynamic slot inline inside a section editor
   const handleAddDynamicSlot = (
     group:
+      | 'owner-highlight'
+      | 'introducing-comparison'
       | 'mockup-carousel'
       | 'inside-gallery'
       | 'student-creation'
@@ -1525,6 +1886,166 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
 
     return newSlot;
+  };
+
+  const handleAddBeforeAfterCard = (): SectionSlotDefinition => {
+    const newSlot = buildBeforeAfterSingleSlotDefinition(allSlots);
+    const nowMs = Date.now();
+
+    const initialRecord: SectionAssignmentRecord = {
+      slotId: newSlot.slotId,
+      sectionId: newSlot.sectionId,
+      sectionName: newSlot.sectionName,
+      slotLabel: newSlot.slotLabel,
+      expectedType: newSlot.expectedType,
+      recommendedCategory: newSlot.recommendedCategory,
+      assignedAssetId: '',
+      publicId: '',
+      secureUrl: '',
+      posterUrl: '',
+      resourceType: 'none',
+      assetTitle: '',
+      visible: true,
+      displayOrder: newSlot.defaultOrder,
+      focalPosition: 'center',
+      objectFit: 'cover',
+      altText: newSlot.slotLabel,
+      updatedByUid: user?.uid || 'local_admin',
+      createdAt: nowMs,
+      updatedAt: nowMs,
+    };
+
+    updateLocalAssignments((prev) => ({
+      ...prev,
+      [newSlot.slotId]: initialRecord,
+    }));
+
+    setUploadStatusMsg({
+      type: 'success',
+      text: `Added Comparison Visual ${String(newSlot.defaultOrder).padStart(
+        2,
+        '0'
+      )}. Upload your single Before & After image and customize its optional caption below.`,
+    });
+
+    return newSlot;
+  };
+
+  const handleDeleteBeforeAfterCard = async (card: BeforeAfterSingleCard) => {
+    if (!card.isDynamic) return;
+    const slotIdsToRemove = Array.from(
+      new Set(
+        [card.slotId, card.fallbackSlotId, card.legacyAfterSlotId].filter(
+          (id): id is string => Boolean(id)
+        )
+      )
+    );
+    if (slotIdsToRemove.length === 0) return;
+
+    updateLocalAssignments((prev) => {
+      const next = { ...prev };
+      slotIdsToRemove.forEach((id) => {
+        delete next[id];
+      });
+      return next;
+    });
+
+    if (user && isAuthorizedCloudAdmin) {
+      for (const id of slotIdsToRemove) {
+        try {
+          await deleteDoc(doc(db, 'sectionAssignments', id));
+        } catch (error) {
+          handleFirestoreError(
+            error,
+            OperationType.DELETE,
+            `sectionAssignments/${id}`
+          );
+        }
+      }
+    }
+
+    await syncAssignmentsToServer({ deletes: slotIdsToRemove });
+
+    setUploadStatusMsg({
+      type: 'info',
+      text: `Removed Before & After Card ${String(card.itemNumber).padStart(
+        2,
+        '0'
+      )}.`,
+    });
+  };
+
+  const handleAddProofCard = (phase: ProofPhase): SectionSlotDefinition => {
+    const newSlot = buildProofCardSlotDefinition(phase, allSlots, assignments);
+    const nowMs = Date.now();
+    const labelPrefix = phase === 'before' ? 'Before Proof' : 'After Proof';
+
+    const initialRecord: SectionAssignmentRecord = {
+      slotId: newSlot.slotId,
+      sectionId: newSlot.sectionId,
+      sectionName: newSlot.sectionName,
+      slotLabel: newSlot.slotLabel,
+      expectedType: newSlot.expectedType,
+      recommendedCategory: newSlot.recommendedCategory,
+      assignedAssetId: '',
+      publicId: '',
+      secureUrl: '',
+      posterUrl: '',
+      resourceType: 'none',
+      assetTitle: '',
+      visible: true,
+      displayOrder: newSlot.defaultOrder,
+      focalPosition: 'center',
+      objectFit: 'contain',
+      altText: newSlot.slotLabel,
+      updatedByUid: user?.uid || 'local_admin',
+      createdAt: nowMs,
+      updatedAt: nowMs,
+    };
+
+    updateLocalAssignments((prev) => ({
+      ...prev,
+      [newSlot.slotId]: initialRecord,
+    }));
+
+    setUploadStatusMsg({
+      type: 'success',
+      text: `Added ${labelPrefix} card. Upload an image — the card will automatically match its shape and size.`,
+    });
+
+    return newSlot;
+  };
+
+  const handleDeleteProofCard = async (card: ProofGalleryCard) => {
+    if (!card.isDynamic) return;
+    const slotId = card.slotId;
+    if (!slotId) return;
+
+    updateLocalAssignments((prev) => {
+      const next = { ...prev };
+      delete next[slotId];
+      return next;
+    });
+
+    if (user && isAuthorizedCloudAdmin) {
+      try {
+        await deleteDoc(doc(db, 'sectionAssignments', slotId));
+      } catch (error) {
+        handleFirestoreError(
+          error,
+          OperationType.DELETE,
+          `sectionAssignments/${slotId}`
+        );
+      }
+    }
+
+    await syncAssignmentsToServer({ deletes: [slotId] });
+
+    const labelPrefix = card.phase === 'before' ? 'Before Proof' : 'After Proof';
+    setUploadStatusMsg({
+      type: 'info',
+      text: `Removed ${labelPrefix} ${String(card.itemNumber).padStart(2, '0')}.`,
+    });
   };
 
   // Toggle visibility or change displayOrder on a slot
@@ -1613,6 +2134,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       category: MediaCategory;
       replaceExistingAsset?: MediaAssetRecord | null;
       autoAssignSlotId?: string;
+      resolvedSlotDef?: SectionSlotDefinition;
     }
   ) => {
     const cleanTitle = (
@@ -1758,13 +2280,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
     }
 
-    if (options.autoAssignSlotId) {
-      const slotDef = allSlots.find(
-        (s) => s.slotId === options.autoAssignSlotId
-      );
-      if (slotDef) {
-        await assignAssetToSlot(slotDef, newRecord);
-      }
+    const resolvedTarget =
+      options.resolvedSlotDef ||
+      (options.autoAssignSlotId
+        ? options.autoAssignSlotId === '__NEW_OWNER_HIGHLIGHT__'
+          ? buildDynamicSlotDefinition('owner-highlight', allSlots)
+          : options.autoAssignSlotId === '__NEW_BEFORE_AFTER__'
+          ? buildBeforeAfterSingleSlotDefinition(allSlots)
+          : allSlots.find((s) => s.slotId === options.autoAssignSlotId)
+        : undefined);
+
+    if (resolvedTarget) {
+      await assignAssetToSlot(resolvedTarget, newRecord);
     }
 
     setUploadTitle('');
@@ -1772,7 +2299,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setUploadStatusMsg({
       type: 'success',
       text: `Added "${cleanTitle}" (${options.category}) to the Media Library${
-        options.autoAssignSlotId ? ' and assigned it to the selected slot' : ''
+        resolvedTarget ? ` and assigned it to "${resolvedTarget.slotLabel}"` : ''
       }.`,
     });
   };
@@ -1786,6 +2313,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (files.length === 0) return;
 
     setUploadStatusMsg(null);
+
+    const isDynamicTarget =
+      targetSlotForUpload === '__NEW_OWNER_HIGHLIGHT__' ||
+      targetSlotForUpload === '__NEW_BEFORE_AFTER__';
+    let workingSlotsForBatch = [...allSlots];
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
@@ -1813,6 +2345,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         });
 
         setUploadProgress(100);
+
+        let resolvedSlotDef: SectionSlotDefinition | undefined;
+        if (!replaceTarget && targetSlotForUpload === '__NEW_OWNER_HIGHLIGHT__') {
+          resolvedSlotDef = buildDynamicSlotDefinition(
+            'owner-highlight',
+            workingSlotsForBatch
+          );
+          workingSlotsForBatch = [...workingSlotsForBatch, resolvedSlotDef];
+        } else if (!replaceTarget && targetSlotForUpload === '__NEW_BEFORE_AFTER__') {
+          resolvedSlotDef = buildBeforeAfterSingleSlotDefinition(
+            workingSlotsForBatch
+          );
+          workingSlotsForBatch = [...workingSlotsForBatch, resolvedSlotDef];
+        }
+
         await saveUploadedAssetRecord(cloudinaryResponse, {
           title:
             files.length === 1 && uploadTitle
@@ -1822,7 +2369,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           category: replaceTarget ? replaceTarget.category : uploadCategory,
           replaceExistingAsset: replaceTarget || null,
           autoAssignSlotId:
-            replaceTarget || files.length > 1 ? undefined : targetSlotForUpload,
+            replaceTarget || (!isDynamicTarget && files.length > 1)
+              ? undefined
+              : targetSlotForUpload,
+          resolvedSlotDef,
         });
       } catch (err) {
         setUploadStatusMsg({
@@ -1974,10 +2524,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
     const nowMs = Date.now();
     const updatedAssignments = { ...assignments };
+    const syncUpserts: Record<string, SectionAssignmentRecord> = {};
+    const syncDeletes: string[] = [];
 
     slotsToResolve.forEach((slot) => {
+      const isCanonical = LANDING_PAGE_MEDIA_SLOTS.some(
+        (s) => s.slotId === slot.slotId
+      );
       if (replacementAsset) {
-        updatedAssignments[slot.slotId] = {
+        const nextRec: SectionAssignmentRecord = {
           ...slot,
           assignedAssetId: replacementAsset.id,
           publicId: replacementAsset.publicId,
@@ -1986,8 +2541,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           assetTitle: replacementAsset.title,
           updatedAt: nowMs,
         };
+        updatedAssignments[slot.slotId] = nextRec;
+        syncUpserts[slot.slotId] = nextRec;
+      } else if (!isCanonical) {
+        delete updatedAssignments[slot.slotId];
+        syncDeletes.push(slot.slotId);
       } else {
-        updatedAssignments[slot.slotId] = {
+        const clearedRec: SectionAssignmentRecord = {
           ...slot,
           assignedAssetId: '',
           publicId: '',
@@ -1997,8 +2557,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           assetTitle: '',
           updatedAt: nowMs,
         };
+        updatedAssignments[slot.slotId] = clearedRec;
+        syncDeletes.push(slot.slotId);
       }
     });
+
+    try {
+      const rawDel = window.localStorage.getItem(LOCAL_DELETED_ASSETS_KEY);
+      const delMap: Record<string, number> = rawDel ? JSON.parse(rawDel) : {};
+      delMap[asset.id] = nowMs;
+      window.localStorage.setItem(LOCAL_DELETED_ASSETS_KEY, JSON.stringify(delMap));
+    } catch {}
 
     persistLocalAssignments(updatedAssignments);
     persistLocalAssets(assets.filter((item) => item.id !== asset.id));
@@ -2027,42 +2596,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
 
     if (user && isAuthorizedCloudAdmin) {
-      try {
-
-        const batch = writeBatch(db);
-        slotsToResolve.forEach((slot) => {
-          const slotRef = doc(db, 'sectionAssignments', slot.slotId);
-          if (replacementAsset) {
-            batch.update(slotRef, {
-              assignedAssetId: replacementAsset.id,
-              publicId: replacementAsset.publicId,
-              secureUrl: replacementAsset.secureUrl,
-              posterUrl: slot.posterUrl || '',
-              resourceType: replacementAsset.resourceType,
-              assetTitle: replacementAsset.title,
-              visible: slot.visible,
-              displayOrder: slot.displayOrder,
-              updatedByUid: user.uid,
-              updatedAt: serverTimestamp(),
-            });
+      for (const slot of slotsToResolve) {
+        try {
+          const isCanonical = LANDING_PAGE_MEDIA_SLOTS.some(
+            (s) => s.slotId === slot.slotId
+          );
+          if (!replacementAsset && !isCanonical) {
+            await deleteDoc(doc(db, 'sectionAssignments', slot.slotId)).catch(
+              () => {}
+            );
           } else {
-            batch.update(slotRef, {
-              assignedAssetId: '',
-              publicId: '',
-              secureUrl: '',
-              posterUrl: '',
-              resourceType: 'none',
-              assetTitle: '',
-              visible: slot.visible,
-              displayOrder: slot.displayOrder,
-              updatedByUid: user.uid,
-              updatedAt: serverTimestamp(),
-            });
+            await upsertSectionAssignmentInFirestore(
+              updatedAssignments[slot.slotId],
+              user.uid,
+              'full'
+            );
           }
-        });
+        } catch (slotErr) {
+          console.warn(
+            `Slot cleanup warning during asset delete (${slot.slotId}):`,
+            slotErr
+          );
+        }
+      }
 
-        batch.delete(doc(db, 'mediaAssets', asset.id));
-        await batch.commit();
+      try {
+        await deleteDoc(doc(db, 'mediaAssets', asset.id));
       } catch (error) {
         handleFirestoreError(
           error,
@@ -2071,6 +2630,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         );
       }
     }
+
+    await syncAssignmentsToServer({
+      upserts: syncUpserts,
+      deletes: syncDeletes,
+    });
 
     setDeleteGuardState(null);
     setUploadStatusMsg({
@@ -2407,6 +2971,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         }
       }
 
+      await syncAssignmentsToServer({
+        upserts: { [slotDef.slotId]: slotRecord },
+      });
+
       onProgress(100);
       setUploadStatusMsg({
         type: cloudWarning ? 'info' : 'success',
@@ -2428,6 +2996,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleUnifiedBatchUploadToGroup = async (
     group:
+      | 'owner-highlight'
+      | 'introducing-comparison'
       | 'student-creation'
       | 'proof-feedback'
       | 'proof-creation'
@@ -2687,6 +3257,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         }
       }
 
+      await syncAssignmentsToServer({ deletes: [slotDef.slotId] });
+
       setUploadStatusMsg({
         type: 'info',
         text: `Removed extra slot "${slotDef.slotLabel}".`,
@@ -2698,7 +3270,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const handleApplyCloudinaryCropForTarget = async (
-    nextCroppedUrl: string
+    nextCroppedUrl: string,
+    cropMeta?: CropApplyResult
   ): Promise<{ ok: boolean; error?: string }> => {
     if (!cropTarget) return { ok: false, error: 'No crop target selected.' };
     const safeUrl = sanitizeHttpsUrl(nextCroppedUrl);
@@ -2710,6 +3283,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
 
     const nowMs = Date.now();
+    const resolvedFit: MediaObjectFit = cropMeta?.isReset ? 'contain' : 'cover';
 
     if (cropTarget.kind === 'slot') {
       const slotDef = cropTarget.slotDef;
@@ -2735,7 +3309,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           slotDef.defaultOrder
         ),
         focalPosition: sanitizeFocalPosition(existing?.focalPosition),
-        objectFit: sanitizeObjectFit(existing?.objectFit),
+        objectFit: cropMeta?.isReset
+          ? sanitizeObjectFit(existing?.objectFit)
+          : 'cover',
         altText: (existing?.altText || '').slice(0, 300),
         updatedByUid: user?.uid || 'local_admin',
         createdAt: existing?.createdAt || nowMs,
@@ -2764,6 +3340,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ...assignments,
         [slotDef.slotId]: updatedRecord,
       });
+      await syncAssignmentsToServer({
+        upserts: { [slotDef.slotId]: updatedRecord },
+      });
       setCropTarget(null);
       setUploadStatusMsg({
         type: 'success',
@@ -2782,7 +3361,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {
           secureUrl: safeUrl,
           resourceType: 'image',
-        }
+          objectFit: cropMeta?.isReset ? undefined : 'cover',
+        },
+        cropMeta && !cropMeta.isReset
+          ? { aspectRatio: cropMeta.matchedAspectRatio }
+          : undefined
       );
       setCropTarget(null);
       setUploadStatusMsg({
@@ -2805,6 +3388,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         updatedAssignments[rec.slotId] = {
           ...rec,
           secureUrl: safeUrl,
+          objectFit: cropMeta?.isReset ? rec.objectFit : resolvedFit,
           updatedAt: nowMs,
         };
       }
@@ -2838,6 +3422,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               assetTitle: rec.assetTitle || targetAsset.title,
               visible: rec.visible,
               displayOrder: rec.displayOrder,
+              objectFit: cropMeta?.isReset ? sanitizeObjectFit(rec.objectFit) : 'cover',
               updatedByUid: user.uid,
               updatedAt: serverTimestamp(),
             });
@@ -2866,7 +3451,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const handleUploadCroppedFileForTarget = async (
-    croppedFile: File
+    croppedFile: File,
+    cropMeta?: CropApplyResult
   ): Promise<{ ok: boolean; error?: string }> => {
     if (!cropTarget) return { ok: false, error: 'No crop target selected.' };
 
@@ -2877,6 +3463,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         () => {}
       );
       if (res.ok) {
+        if (!cropMeta?.isReset) {
+          await handleUnifiedUpdateSlotPresentation(cropTarget.slotDef, {
+            objectFit: 'cover',
+          });
+        }
         setCropTarget(null);
       }
       return res;
@@ -2897,7 +3488,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             secureUrl: res.asset.secureUrl,
             posterUrl: '',
             resourceType: res.asset.resourceType,
-          }
+            objectFit: cropMeta?.isReset ? undefined : 'cover',
+          },
+          cropMeta && !cropMeta.isReset
+            ? { aspectRatio: cropMeta.matchedAspectRatio }
+            : undefined
         );
         setCropTarget(null);
         return { ok: true };
@@ -3061,6 +3656,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const activeNavDefinition =
     ADMIN_NAV_SECTIONS.find((s) => s.id === activeNav) || ADMIN_NAV_SECTIONS[0];
+
+  const jumpToOwnerHighlights = () => {
+    setActiveNav('problem-section');
+    window.setTimeout(() => {
+      document
+        .getElementById('admin-owner-highlight-gallery')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+  };
 
   // Slots for dedicated section screens
   const heroSlots = allSlots
@@ -3310,6 +3914,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <span className="sm:hidden">Sign In</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  window.sessionStorage.setItem(
+                    'weekly_ai_admin_session',
+                    'active'
+                  );
+                } catch {}
+                if (onNavigateVisualEditor) {
+                  onNavigateVisualEditor();
+                } else {
+                  window.location.href = '/?edit=1';
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#C8F542] px-2.5 sm:px-3 py-1.5 text-xs font-extrabold text-[#101323] hover:bg-[#d6f868] transition-colors cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Visual Page Editor</span>
+            </button>
 
             <button
               type="button"
@@ -3570,6 +4195,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={jumpToOwnerHighlights}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#C8F542]/45 bg-[#101323] px-3 py-1.5 text-xs font-bold text-[#C8F542] hover:bg-[#C8F542]/15 cursor-pointer"
+                      >
+                        <span>Edit &ldquo;Over 3,000 students...&rdquo; Highlight Cards</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => setActiveNav('page-builder')}
@@ -3941,6 +4573,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         className="w-full rounded-xl bg-[#101323] border border-[#F5F6F8]/15 px-3.5 py-2.5 text-sm text-[#F5F6F8]"
                       >
                         <option value="">Library Only (Assign Later)</option>
+                        <option value="__NEW_OWNER_HIGHLIGHT__">
+                          + Add New Image Below &ldquo;Over 3,000 students...&rdquo; Achievements
+                        </option>
+                        <option value="__NEW_BEFORE_AFTER__">
+                          + Add New Before &amp; After Comparison Card
+                        </option>
                         {allSlots.map((slot) => (
                           <option key={slot.slotId} value={slot.slotId}>
                             {slot.sectionName}: {slot.slotLabel}
@@ -4174,7 +4812,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       alt={asset.altText || asset.title}
                                       referrerPolicy="no-referrer"
                                       loading="lazy"
-                                      className="h-full w-full object-cover"
+                                      className={
+                                        parseCloudinaryCropFromUrl(asset.secureUrl)
+                                          ? 'h-full w-full object-cover'
+                                          : 'h-full w-full object-contain'
+                                      }
                                     />
                                   )}
                                   <button
@@ -4401,8 +5043,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onMoveSlotOrder={handleMoveSlotOrder}
                 onClearSlot={handleUnifiedClearSlot}
                 onAddDynamicSlot={(group) => handleAddDynamicSlot(group)}
+                onAddBeforeAfterCard={handleAddBeforeAfterCard}
+                onDeleteBeforeAfterCard={handleDeleteBeforeAfterCard}
+                onAddProofCard={handleAddProofCard}
+                onDeleteProofCard={handleDeleteProofCard}
                 onUploadBatchToGroup={handleUnifiedBatchUploadToGroup}
                 onJumpToOffers={() => setActiveNav('offer-management')}
+                section2SalesLetter={section2SalesLetterDoc}
+                section2FallbackSeed={{
+                  assignments,
+                  dynamicCreationRecords: Object.values(assignments)
+                    .filter(
+                      (rec) =>
+                        rec &&
+                        rec.slotId.startsWith('proof-creation-extra-') &&
+                        rec.visible !== false &&
+                        Boolean(rec.secureUrl)
+                    )
+                    .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)),
+                }}
+                savingSection2={savingSection2}
+                mediaAssets={assets}
+                onPublishSection2={handlePublishSection2SalesLetter}
+                onUploadFileForSection2={handleUploadFileForPageBuilder}
               />
             )}
 
@@ -4446,6 +5109,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onClearSlot={handleUnifiedClearSlot}
                 onAddDynamicSlot={(group) => handleAddDynamicSlot(group)}
                 onUploadBatchToGroup={handleUnifiedBatchUploadToGroup}
+                onJumpToOwnerHighlights={jumpToOwnerHighlights}
               />
             )}
 
@@ -5014,6 +5678,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   onChange={(e) => setTargetSlotIdForAssetModal(e.target.value)}
                   className="w-full rounded-xl bg-[#101323] border border-[#F5F6F8]/15 px-3.5 py-2.5 text-sm text-[#F5F6F8]"
                 >
+                  <option value="__NEW_OWNER_HIGHLIGHT__">
+                    + Add New Image Below &ldquo;Over 3,000 students...&rdquo; Achievements
+                  </option>
+                  <option value="__NEW_BEFORE_AFTER__">
+                    + Add New Before &amp; After Comparison Card
+                  </option>
                   {allSlots.map((slot) => {
                     const hasExisting = Boolean(
                       assignments[slot.slotId]?.assignedAssetId
@@ -5040,9 +5710,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   variant="primary"
                   size="sm"
                   onClick={() => {
-                    const targetSlot = allSlots.find(
-                      (s) => s.slotId === targetSlotIdForAssetModal
-                    );
+                    const targetSlot =
+                      targetSlotIdForAssetModal === '__NEW_OWNER_HIGHLIGHT__'
+                        ? buildDynamicSlotDefinition('owner-highlight', allSlots)
+                        : targetSlotIdForAssetModal === '__NEW_BEFORE_AFTER__'
+                        ? buildBeforeAfterSingleSlotDefinition(allSlots)
+                        : allSlots.find(
+                            (s) => s.slotId === targetSlotIdForAssetModal
+                          );
                     if (targetSlot) {
                       assignAssetToSlot(targetSlot, assigningFromAsset);
                     }

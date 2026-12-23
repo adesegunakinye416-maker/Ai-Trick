@@ -1,0 +1,158 @@
+{
+  "docId": "section-2-showcase",
+  "kicker": "01 · WHAT AI CAN CREATE",
+  "blocks": [
+    {
+      "id": "s2-heading-main",
+      "type": "heading",
+      "level": "h2",
+      "text": "Look at What AI Can Help You Create",
+      "align": "center",
+      "highlightPhrase": "Look at What AI Can Help You Create"
+    },
+    {
+      "id": "s2-para-open-1",
+      "type": "paragraph",
+      "text": "Imagine opening your phone or laptop with a real idea in your head...",
+      "variant": "lead",
+      "align": "center",
+      "highlightPhrase": ""
+    },
+    {
+      "id": "s2-para-open-2",
+      "type": "paragraph",
+      "text": "...and knowing the exact workflow to turn that idea into cinematic AI scenes, gripping stories, product commercials, and animated characters.",
+      "variant": "body",
+      "align": "center",
+      "highlightPhrase": "exact workflow"
+    },
+    {
+      "id": "s2-strip-1",
+      "type": "video-strip",
+      "stripKey": "strip-1",
+      "direction": "rtl",
+      "speed": "normal",
+      "label": "Video Strip One · Continuous Showcase",
+      "caption": "Tap any video to open full screen with playback controls.",
+      "videos": [
+        {
+          "id": "vid_mxxurek0_2bhy1",
+          "assetId": "asset_1797182661405_t4ljon",
+          "publicId": "weekly_ai_tools/hrdhwmz2jjxgqanbgpyu",
+          "secureUrl": "https://res.cloudinary.com/militotech/video/upload/v1797182660/weekly_ai_tools/hrdhwmz2jjxgqanbgpyu.mp4",
+          "posterUrl": "",
+          "resourceType": "video",
+          "title": "1003305363",
+          "caption": ""
+        },
+        {
+          "id": "vid_mxxurek0_0euo0",
+          "assetId": "asset_1797330162488_w5v014",
+          "publicId": "weekly_ai_tools/pmjqoeej06fjcokoiovv",
+          "secureUrl": "https://res.cloudinary.com/militotech/video/upload/v1797330160/weekly_ai_tools/pmjqoeej06fjcokoiovv.mp4",
+          "posterUrl": "",
+          "resourceType": "video",
+          "title": "1001983180",
+          "caption": ""
+        },
+        {
+          "id": "vid_mxxurek0_8mxog",
+          "assetId": "asset_1797330301357_fzvbij",
+          "publicId": "weekly_ai_tools/iqmhniqsul0xw2wf1bzl",
+          "secureUrl": "https://res.cloudinary.com/militotech/video/upload/v1797330300/weekly_ai_tools/iqmhniqsul0xw2wf1bzl.mp4",
+          "posterUrl": "",
+          "resourceType": "video",
+          "title": "1003351760",
+          "caption": ""
+        }
+      ]
+    },
+    {
+      "id": "s2-para-mid-1",
+      "type": "paragraph",
+      "text": "Most people only scratch the surface of AI.",
+      "variant": "bold-statement",
+      "align": "center",
+      "highlightPhrase": ""
+    },
+    {
+      "id": "s2-para-mid-2",
+      "type": "paragraph",
+      "text": "Not because AI lacks the power — ==but because they never see which tools work together.==",
+      "variant": "italic-beat",
+      "align": "center",
+      "highlightPhrase": ""
+    },
+    {
+      "id": "s2-para-mid-3",
+      "type": "paragraph",
+      "text": "Once you see the right combination of prompts, visual tools, and simple editing sequences, everything changes. You stop guessing and start directing visuals people actually stop to watch.",
+      "variant": "body",
+      "align": "center",
+      "highlightPhrase": "stop guessing"
+    },
+    {
+      "id": "s2-strip-2",
+      "type": "video-strip",
+      "stripKey": "strip-2",
+      "direction": "ltr",
+      "speed": "normal",
+      "label": "Video Strip Two · More AI Creations",
+      "caption": "Tap any clip to watch larger with sound controls.",
+      "videos": [
+        {
+          "id": "vid_mxxurek0_2ll78",
+          "assetId": "asset_1797330221493_z4nm7c",
+          "publicId": "weekly_ai_tools/gskm44ipwt8k2g6krtif",
+          "secureUrl": "https://res.cloudinary.com/militotech/video/upload/v1797330220/weekly_ai_tools/gskm44ipwt8k2g6krtif.mp4",
+          "posterUrl": "",
+          "resourceType": "video",
+          "title": "1003215684",
+          "caption": ""
+        },
+        {
+          "id": "vid_mxxurek0_stsu9",
+          "assetId": "asset_1797330050046_t3cbbn",
+          "publicId": "weekly_ai_tools/gietkieo3oemd4hfnq2f",
+          "secureUrl": "https://res.cloudinary.com/militotech/video/upload/v1797330048/weekly_ai_tools/gietkieo3oemd4hfnq2f.mp4",
+          "posterUrl": "",
+          "resourceType": "video",
+          "title": "1002221417",
+          "caption": ""
+        },
+        {
+          "id": "vid_mxxurek0_257k3",
+          "assetId": "asset_1797329899481_m8kgcv",
+          "publicId": "weekly_ai_tools/d3ovy00zdoytovph3a2k",
+          "secureUrl": "https://res.cloudinary.com/militotech/video/upload/v1797329898/weekly_ai_tools/d3ovy00zdoytovph3a2k.mp4",
+          "posterUrl": "",
+          "resourceType": "video",
+          "title": "1002412770",
+          "caption": ""
+        }
+      ]
+    },
+    {
+      "id": "s2-media-spotlight",
+      "type": "media",
+      "resourceType": "image",
+      "assetId": "asset_1797564054645_g0yso6",
+      "publicId": "weekly_ai_tools/bod1epv78wnaofzxuc9x",
+      "secureUrl": "https://res.cloudinary.com/militotech/image/upload/v1797564054/weekly_ai_tools/bod1epv78wnaofzxuc9x.jpg",
+      "posterUrl": "",
+      "title": "1003462330",
+      "caption": "Image Immediately After \"04 · Characters & Animation\"",
+      "aspectRatio": "16:9"
+    },
+    {
+      "id": "s2-para-close-1",
+      "type": "paragraph",
+      "text": "Every visual demonstration inside Weekly AI Tools comes from practical workflows you can run straight from your phone or computer.",
+      "variant": "lead",
+      "align": "center",
+      "highlightPhrase": "phone or computer"
+    }
+  ],
+  "isPublic": true,
+  "updatedAt": 1798013777649
+}

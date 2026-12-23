@@ -26,6 +26,10 @@ import {
   type ProblemPoint,
   type SolutionResourceCard,
 } from '../data/landingContent.ts';
+import {
+  MAX_BEFORE_AFTER_COPY_PAIRS,
+  type BeforeAfterCopyConfig,
+} from './beforeAfterPairs';
 
 export const LANDING_COPY_STORAGE_KEY = 'weekly_ai_tools_landing_copy_v1';
 export const LANDING_COPY_UPDATED_EVENT = 'weekly-ai-tools-landing-copy-updated';
@@ -491,6 +495,152 @@ export const LANDING_COPY_FIELDS: LandingCopyFieldDefinition[] = [
     label: 'Intro Subtext',
     defaultValue: INTRODUCING_WEEKLY_AI_TOOLS_COPY.subtext,
   },
+  ...INTRODUCING_WEEKLY_AI_TOOLS_COPY.pillars.flatMap((pillar) => [
+    {
+      key: `introducing_pillar_${pillar.number}_title`,
+      sectionId: 'solution' as const,
+      groupLabel: `Introducing Pillar ${pillar.number}`,
+      label: `Pillar ${pillar.number} Title`,
+      defaultValue: pillar.title,
+    },
+    {
+      key: `introducing_pillar_${pillar.number}_description`,
+      sectionId: 'solution' as const,
+      groupLabel: `Introducing Pillar ${pillar.number}`,
+      label: `Pillar ${pillar.number} Description`,
+      multiline: true,
+      defaultValue: pillar.description,
+    },
+  ]),
+  {
+    key: 'introducing_ba_eyebrow',
+    sectionId: 'solution',
+    groupLabel: 'Before Proof',
+    label: 'Before Proof Eyebrow',
+    defaultValue: 'BEFORE PROOF',
+  },
+  {
+    key: 'introducing_ba_headline',
+    sectionId: 'solution',
+    groupLabel: 'Before Proof',
+    label: 'Before Proof Headline',
+    defaultValue: 'Before Getting Access to Weekly AI Tools',
+  },
+  {
+    key: 'introducing_ba_description',
+    sectionId: 'solution',
+    groupLabel: 'Before Proof',
+    label: 'Before Proof Description',
+    multiline: true,
+    defaultValue:
+      'Real screenshots from students before they got access to Weekly AI Tools.',
+  },
+  {
+    key: 'introducing_after_eyebrow',
+    sectionId: 'solution',
+    groupLabel: 'After Proof',
+    label: 'After Proof Eyebrow',
+    defaultValue: 'AFTER PROOF',
+  },
+  {
+    key: 'introducing_after_headline',
+    sectionId: 'solution',
+    groupLabel: 'After Proof',
+    label: 'After Proof Headline',
+    defaultValue: 'What Students Created After Getting Access',
+  },
+  {
+    key: 'introducing_after_description',
+    sectionId: 'solution',
+    groupLabel: 'After Proof',
+    label: 'After Proof Description',
+    multiline: true,
+    defaultValue:
+      'See what students created once they got access to the tools, prompts, and guidance inside Weekly AI Tools.',
+  },
+  {
+    key: 'introducing_ba_before_label',
+    sectionId: 'solution',
+    groupLabel: 'Before Proof',
+    label: 'Before Proof 01 — Optional Caption Title',
+    helperText: 'Optional title shown below Before Proof 01 (leave blank for image-only).',
+    defaultValue: '',
+  },
+  {
+    key: 'introducing_ba_before_tag',
+    sectionId: 'solution',
+    groupLabel: 'Before Proof',
+    label: 'Before Proof 01 — Optional Tag',
+    defaultValue: '',
+  },
+  {
+    key: 'introducing_ba_before_note',
+    sectionId: 'solution',
+    groupLabel: 'Before Proof',
+    label: 'Before Proof 01 — Optional Description',
+    multiline: true,
+    helperText: 'Optional short note shown directly underneath Before Proof 01.',
+    defaultValue: '',
+  },
+  {
+    key: 'introducing_ba_after_label',
+    sectionId: 'solution',
+    groupLabel: 'After Proof',
+    label: 'After Proof 01 — Optional Caption Title',
+    helperText: 'Optional title shown below After Proof 01 (leave blank for image-only).',
+    defaultValue: '',
+  },
+  {
+    key: 'introducing_ba_after_tag',
+    sectionId: 'solution',
+    groupLabel: 'After Proof',
+    label: 'After Proof 01 — Optional Tag',
+    defaultValue: '',
+  },
+  {
+    key: 'introducing_ba_after_note',
+    sectionId: 'solution',
+    groupLabel: 'After Proof',
+    label: 'After Proof 01 — Optional Description',
+    multiline: true,
+    helperText: 'Optional short note shown directly underneath After Proof 01.',
+    defaultValue: '',
+  },
+  ...Array.from(
+    { length: Math.max(0, MAX_BEFORE_AFTER_COPY_PAIRS - 1) },
+    (_, idx) => idx + 2
+  ).flatMap((pairNum) => [
+    {
+      key: `introducing_ba_pair_${pairNum}_before_label`,
+      sectionId: 'solution' as const,
+      groupLabel: `Before Proof ${pairNum}`,
+      label: `Before Proof ${pairNum} — Optional Caption Title`,
+      defaultValue: '',
+    },
+    {
+      key: `introducing_ba_pair_${pairNum}_before_note`,
+      sectionId: 'solution' as const,
+      groupLabel: `Before Proof ${pairNum}`,
+      label: `Before Proof ${pairNum} — Optional Description`,
+      multiline: true,
+      defaultValue: '',
+    },
+    {
+      key: `introducing_ba_pair_${pairNum}_after_label`,
+      sectionId: 'solution' as const,
+      groupLabel: `After Proof ${pairNum}`,
+      label: `After Proof ${pairNum} — Optional Caption Title`,
+      defaultValue: '',
+    },
+    {
+      key: `introducing_ba_pair_${pairNum}_after_note`,
+      sectionId: 'solution' as const,
+      groupLabel: `After Proof ${pairNum}`,
+      label: `After Proof ${pairNum} — Optional Description`,
+      multiline: true,
+      defaultValue: '',
+    },
+  ]),
 
   // =========================================================================
   // SECTION 3: PROOF & RESULTS
@@ -1017,6 +1167,45 @@ export const LANDING_COPY_FIELDS: LandingCopyFieldDefinition[] = [
     multiline: true,
     defaultValue: WHO_ITS_FOR_COPY.subheadline,
   },
+  ...WHO_ITS_FOR_COPY.profiles.flatMap((profile) => [
+    {
+      key: `who_for_profile_${profile.number}_title`,
+      sectionId: 'pricing' as const,
+      groupLabel: `Audience Profile ${profile.number}`,
+      label: `Profile ${profile.number} Title`,
+      defaultValue: profile.title,
+    },
+    {
+      key: `who_for_profile_${profile.number}_description`,
+      sectionId: 'pricing' as const,
+      groupLabel: `Audience Profile ${profile.number}`,
+      label: `Profile ${profile.number} Description`,
+      multiline: true,
+      defaultValue: profile.description,
+    },
+  ]),
+  {
+    key: 'who_for_honest_title',
+    sectionId: 'pricing',
+    groupLabel: 'Who The Membership Is For',
+    label: 'Honest Note Heading',
+    defaultValue: WHO_ITS_FOR_COPY.honestNoteTitle,
+  },
+  {
+    key: 'who_for_honest_note',
+    sectionId: 'pricing',
+    groupLabel: 'Who The Membership Is For',
+    label: 'Honest Note Paragraph',
+    multiline: true,
+    defaultValue: WHO_ITS_FOR_COPY.honestNote,
+  },
+  {
+    key: 'who_for_cta_label',
+    sectionId: 'pricing',
+    groupLabel: 'Who The Membership Is For',
+    label: 'Section CTA Label',
+    defaultValue: 'GET ACCESS NOW',
+  },
 
   // =========================================================================
   // SECTION 5: FREQUENTLY ASKED QUESTIONS
@@ -1245,9 +1434,7 @@ export function resolveCopyText(
   const def = FIELD_MAP.get(key);
   const override = overrides[key];
   if (typeof override === 'string') {
-    if (override.length > 0) return override;
-    // Optional override keys intentionally default to empty string
-    if (def && def.defaultValue === '') return '';
+    return override;
   }
   return def ? def.defaultValue : '';
 }
@@ -1398,6 +1585,7 @@ export interface ResolvedLandingCopy {
     pillars: typeof INTRODUCING_WEEKLY_AI_TOOLS_COPY.pillars;
     ctaLabel: string;
     subtext: string;
+    beforeAfter: BeforeAfterCopyConfig;
   };
   studentCreations: {
     areaId: string;
@@ -1414,6 +1602,7 @@ export interface ResolvedLandingCopy {
     profiles: typeof WHO_ITS_FOR_COPY.profiles;
     honestNoteTitle: string;
     honestNote: string;
+    ctaLabel: string;
   };
   footer: {
     brandName: string;
@@ -1436,7 +1625,7 @@ export function resolveLandingCopy(
     id: item.id,
     question: t(`faq_${idx + 1}_question`),
     answer: t(`faq_${idx + 1}_answer`),
-  })).filter((item) => item.question.trim().length > 0);
+  }));
 
   EXTRA_FAQ_SLOTS.forEach((slotId, idx) => {
     const num = FAQ_ITEMS.length + idx + 1;
@@ -1648,9 +1837,36 @@ export function resolveLandingCopy(
         t('introducing_paragraph_1'),
         t('introducing_paragraph_2'),
       ],
-      pillars: INTRODUCING_WEEKLY_AI_TOOLS_COPY.pillars,
+      pillars: INTRODUCING_WEEKLY_AI_TOOLS_COPY.pillars.map((pillar) => ({
+        ...pillar,
+        title: t(`introducing_pillar_${pillar.number}_title`),
+        description: t(`introducing_pillar_${pillar.number}_description`),
+      })),
       ctaLabel: t('introducing_cta_label'),
       subtext: t('introducing_subtext'),
+      beforeAfter: {
+        eyebrow: t('introducing_ba_eyebrow'),
+        headline: t('introducing_ba_headline'),
+        description: t('introducing_ba_description'),
+        afterEyebrow: t('introducing_after_eyebrow'),
+        afterHeadline: t('introducing_after_headline'),
+        afterDescription: t('introducing_after_description'),
+        beforeLabel: t('introducing_ba_before_label'),
+        beforeTag: t('introducing_ba_before_tag'),
+        beforeNote: t('introducing_ba_before_note'),
+        afterLabel: t('introducing_ba_after_label'),
+        afterTag: t('introducing_ba_after_tag'),
+        afterNote: t('introducing_ba_after_note'),
+        extraPairs: Array.from(
+          { length: Math.max(0, MAX_BEFORE_AFTER_COPY_PAIRS - 1) },
+          (_, idx) => idx + 2
+        ).map((pairNum) => ({
+          beforeLabel: t(`introducing_ba_pair_${pairNum}_before_label`),
+          beforeNote: t(`introducing_ba_pair_${pairNum}_before_note`),
+          afterLabel: t(`introducing_ba_pair_${pairNum}_after_label`),
+          afterNote: t(`introducing_ba_pair_${pairNum}_after_note`),
+        })),
+      },
     },
     studentCreations: {
       areaId: PROOF_AREAS.studentCreations.areaId,
@@ -1664,9 +1880,14 @@ export function resolveLandingCopy(
       kicker: t('who_for_kicker'),
       headline: t('who_for_headline'),
       subheadline: t('who_for_subheadline'),
-      profiles: WHO_ITS_FOR_COPY.profiles,
-      honestNoteTitle: WHO_ITS_FOR_COPY.honestNoteTitle,
-      honestNote: WHO_ITS_FOR_COPY.honestNote,
+      profiles: WHO_ITS_FOR_COPY.profiles.map((profile) => ({
+        ...profile,
+        title: t(`who_for_profile_${profile.number}_title`),
+        description: t(`who_for_profile_${profile.number}_description`),
+      })),
+      honestNoteTitle: t('who_for_honest_title'),
+      honestNote: t('who_for_honest_note'),
+      ctaLabel: t('who_for_cta_label'),
     },
     footer: {
       brandName: t('footer_brand_name'),

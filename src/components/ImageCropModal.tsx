@@ -2,20 +2,37 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Crop, Loader2, RotateCcw, X } from 'lucide-react';
 import {
   CloudinaryCropRect,
+  StandardAspectPreset,
   applyCloudinaryCropToUrl,
+  inferStandardAspectPreset,
   parseCloudinaryCropFromUrl,
   stripCloudinaryCropFromUrl,
 } from '../utils/mediaLibrary';
 
 export type CropAspectPreset = 'free' | '1:1' | '4:3' | '16:9' | '9:16';
 
+export interface CropApplyResult {
+  aspectPreset: CropAspectPreset;
+  matchedAspectRatio: 'auto' | StandardAspectPreset;
+  customAspect?: string;
+  width: number;
+  height: number;
+  isReset: boolean;
+}
+
 export interface ImageCropModalProps {
   title: string;
   imageUrl: string;
   defaultAspect?: '16:9' | '4:3' | '1:1' | '9:16';
   onClose: () => void;
-  onApplyCloudinaryCrop: (nextCroppedUrl: string) => Promise<{ ok: boolean; error?: string }>;
-  onUploadCroppedFile?: (croppedFile: File) => Promise<{ ok: boolean; error?: string }>;
+  onApplyCloudinaryCrop: (
+    nextCroppedUrl: string,
+    cropMeta?: CropApplyResult
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onUploadCroppedFile?: (
+    croppedFile: File,
+    cropMeta?: CropApplyResult
+  ) => Promise<{ ok: boolean; error?: string }>;
 }
 
 interface NormalizedBox {
@@ -73,7 +90,16 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     null
   );
   const [imageLoadFailed, setImageLoadFailed] = useState(false);
-  const [aspectPreset, setAspectPreset] = useState<CropAspectPreset>('free');
+  const [aspectPreset, setAspectPreset] = useState<CropAspectPreset>(() => {
+    if (initialCropRect) {
+      const inferred = inferStandardAspectPreset(
+        initialCropRect.width,
+        initialCropRect.height
+      );
+      if (inferred !== 'auto') return inferred;
+    }
+    return 'free';
+  });
   const [box, setBox] = useState<NormalizedBox>({ x: 0.05, y: 0.05, w: 0.9, h: 0.9 });
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -110,6 +136,13 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
       const nwNorm = clamp(initialCropRect.width / nw, MIN_NORM_SIZE, 1 - nx);
       const nhNorm = clamp(initialCropRect.height / nh, MIN_NORM_SIZE, 1 - ny);
       setBox({ x: nx, y: ny, w: nwNorm, h: nhNorm });
+      const inferred = inferStandardAspectPreset(
+        initialCropRect.width,
+        initialCropRect.height
+      );
+      if (inferred !== 'auto') {
+        setAspectPreset(inferred);
+      }
     } else {
       setBox({ x: 0, y: 0, w: 1, h: 1 });
     }
@@ -273,7 +306,14 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     if (isCloudinary && initialCropRect) {
       setSaving(true);
       const resetUrl = applyCloudinaryCropToUrl(originalUrl, null);
-      const res = await onApplyCloudinaryCrop(resetUrl);
+      const resetMeta: CropApplyResult = {
+        aspectPreset: 'free',
+        matchedAspectRatio: 'auto',
+        width: naturalSize?.w || 0,
+        height: naturalSize?.h || 0,
+        isReset: true,
+      };
+      const res = await onApplyCloudinaryCrop(resetUrl, resetMeta);
       setSaving(false);
       if (res.ok) {
         onClose();
@@ -289,6 +329,23 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
       return;
     }
 
+    const matchedAspectRatio: CropApplyResult['matchedAspectRatio'] =
+      aspectPreset !== 'free'
+        ? aspectPreset
+        : inferStandardAspectPreset(pixelRect.width, pixelRect.height);
+
+    const cropMeta: CropApplyResult = {
+      aspectPreset,
+      matchedAspectRatio,
+      customAspect:
+        matchedAspectRatio === 'auto'
+          ? `${pixelRect.width} / ${pixelRect.height}`
+          : undefined,
+      width: pixelRect.width,
+      height: pixelRect.height,
+      isReset: false,
+    };
+
     setErrorMsg(null);
     setSaving(true);
 
@@ -297,7 +354,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
         const nextUrl = isFullImage
           ? applyCloudinaryCropToUrl(originalUrl, null)
           : applyCloudinaryCropToUrl(originalUrl, pixelRect);
-        const res = await onApplyCloudinaryCrop(nextUrl);
+        const res = await onApplyCloudinaryCrop(nextUrl, cropMeta);
         setSaving(false);
         if (res.ok) {
           onClose();
@@ -341,7 +398,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
         const file = new File([blob], `${safeSlug}-cropped.webp`, {
           type: 'image/webp',
         });
-        const res = await onUploadCroppedFile(file);
+        const res = await onUploadCroppedFile(file, cropMeta);
         setSaving(false);
         if (res.ok) {
           onClose();
@@ -546,6 +603,40 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
                   </div>
                 </>
               )}
+            </div>
+          )}
+
+          {naturalSize && !imageLoadFailed && pixelRect && (
+            <div className="mt-4 flex flex-col items-center gap-1.5 w-full">
+              <p className="text-[11px] font-mono-num uppercase tracking-wider text-[#9BA3B8]">
+                Live Crop Preview ({pixelRect.width} x {pixelRect.height} px)
+              </p>
+              <div
+                data-testid="live-crop-preview"
+                className="relative overflow-hidden rounded-xl border border-[#C8F542]/50 bg-[#101323] shadow-lg"
+                style={{
+                  width:
+                    pixelRect.width >= pixelRect.height
+                      ? 'min(220px, 60vw)'
+                      : `${Math.max(96, Math.round(140 * (pixelRect.width / pixelRect.height)))}px`,
+                  aspectRatio: `${pixelRect.width} / ${pixelRect.height}`,
+                }}
+              >
+                <img
+                  src={originalUrl}
+                  alt={`${title} crop preview`}
+                  referrerPolicy="no-referrer"
+                  draggable={false}
+                  className="pointer-events-none max-w-none select-none"
+                  style={{
+                    position: 'absolute',
+                    width: `${(1 / Math.max(0.01, box.w)) * 100}%`,
+                    height: `${(1 / Math.max(0.01, box.h)) * 100}%`,
+                    left: `${-(box.x / Math.max(0.01, box.w)) * 100}%`,
+                    top: `${-(box.y / Math.max(0.01, box.h)) * 100}%`,
+                  }}
+                />
+              </div>
             </div>
           )}
 

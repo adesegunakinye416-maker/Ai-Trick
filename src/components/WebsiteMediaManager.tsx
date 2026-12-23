@@ -28,6 +28,7 @@ import {
   formatUploadDate,
   getOptimizedCloudinaryUrl,
   getCloudinaryVideoPosterUrl,
+  parseCloudinaryCropFromUrl,
 } from '../utils/mediaLibrary';
 import {
   DefaultAssetKey,
@@ -223,9 +224,16 @@ const SlotThumbnailPreview: React.FC<SlotThumbnailProps> = ({
   const canRender = Boolean(thumbSrc && failedUrl !== thumbSrc);
 
   if (canRender) {
+    const crop =
+      !renderAsVideo && thumbSrc
+        ? parseCloudinaryCropFromUrl(preview.url || thumbSrc)
+        : null;
     return (
       <div
-        className={`relative w-full overflow-hidden rounded-xl bg-[#0C0E1B] border border-[#F5F6F8]/10 ${aspectClass}`}
+        style={crop ? { aspectRatio: `${crop.width} / ${crop.height}` } : undefined}
+        className={`relative w-full overflow-hidden rounded-xl bg-[#0C0E1B] border border-[#F5F6F8]/10 ${
+          crop || !renderAsVideo ? '' : aspectClass
+        }`}
       >
         {renderAsVideo ? (
           <video
@@ -243,7 +251,11 @@ const SlotThumbnailPreview: React.FC<SlotThumbnailProps> = ({
             referrerPolicy="no-referrer"
             loading="lazy"
             onError={() => setFailedUrl(thumbSrc)}
-            className="h-full w-full object-contain object-center"
+            className={
+              crop
+                ? `h-full w-full object-cover ${presentation.focalClass}`
+                : `w-full h-auto max-h-[300px] object-contain ${presentation.focalClass}`
+            }
           />
         )}
 
