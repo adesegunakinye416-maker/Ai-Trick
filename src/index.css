@@ -447,6 +447,18 @@ section[data-palette-custom="true"] .hero-edge-blur-right {
   contain-intrinsic-size: auto 900px;
 }
 
+.pricing-light-ash-accent[data-pricing-intro-copy="true"],
+.pricing-light-ash-accent[data-pricing-intro-copy="true"] span,
+.pricing-light-ash-accent[data-pricing-intro-copy="true"] p,
+.pricing-light-ash-accent[data-pricing-intro-copy="true"] strong,
+.pricing-light-ash-accent[data-pricing-intro-copy="true"] em,
+.pricing-light-ash-accent[data-pricing-intro-copy="true"] u,
+.pricing-light-ash-accent[data-pricing-intro-copy="true"] mark {
+  font-size: 18px !important;
+  font-style: italic !important;
+  line-height: 1.68 !important;
+}
+
 .pricing-light-ash-accent [data-inline-color="#C8F542"],
 .pricing-light-ash-accent [data-inline-color="#D4F862"],
 .pricing-light-ash-accent [data-inline-color="#B8E82C"],
@@ -464,7 +476,20 @@ section[data-palette-custom="true"] .hero-edge-blur-right {
 }
 
 .pricing-light-ash-accent mark {
-  box-shadow: inset 0 0 0 1px rgba(18, 19, 21, 0.14);
+  border-radius: 6px;
+  padding: 0.08em 0.4em;
+  font-weight: 800;
+  box-shadow: 0 2px 10px rgba(18, 19, 21, 0.14), inset 0 0 0 1px rgba(18, 19, 21, 0.22);
+}
+
+.pricing-light-ash-accent mark[style*="rgb(200, 245, 66)"] {
+  color: #121315 !important;
+  letter-spacing: 0.01em;
+}
+
+.pricing-light-ash-accent mark[style*="rgb(18, 19, 21)"] {
+  color: #C8F542 !important;
+  box-shadow: 0 4px 14px rgba(18, 19, 21, 0.24);
 }
 
 @keyframes heroSwipeEnterRight {

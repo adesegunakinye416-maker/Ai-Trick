@@ -209,6 +209,28 @@
       "resourceType": "image",
       "_localPublishAt": 1798164646236
     },
+    "hero-swipe-media-3-0fo19gqr": {
+      "slotId": "hero-swipe-media-3-0fo19gqr",
+      "sectionId": "hero",
+      "sectionName": "Hero Section",
+      "slotLabel": "Hero Swipe Image 3",
+      "expectedType": "image",
+      "recommendedCategory": "General Website Media",
+      "assignedAssetId": "asset_1798204581097_vqhykj",
+      "publicId": "weekly_ai_tools/hqlywndnwl1li0elec0b",
+      "secureUrl": "https://res.cloudinary.com/militotech/image/upload/v1798204580/weekly_ai_tools/hqlywndnwl1li0elec0b.jpg",
+      "posterUrl": "",
+      "resourceType": "image",
+      "assetTitle": "1003348778",
+      "visible": true,
+      "displayOrder": 3,
+      "focalPosition": "center",
+      "objectFit": "cover",
+      "altText": "Hero Swipe Image 3",
+      "updatedByUid": "Nzc1pTQAyIPy3I7NjbQiQBAB7M03",
+      "createdAt": "2026-12-25T13:16:22.121Z",
+      "updatedAt": "2026-12-25T13:16:22.121Z"
+    },
     "student-creation-2": {
       "assetTitle": "An image to vidoe animations done by Elijah",
       "recommendedCategory": "Student Creations",
@@ -324,6 +346,28 @@
       "assignedAssetId": "asset_1797636459098_oju58m",
       "slotId": "student-creation-3",
       "_localPublishAt": 1798164646236
+    },
+    "hero-swipe-media-4-0l4vr2qq": {
+      "slotId": "hero-swipe-media-4-0l4vr2qq",
+      "sectionId": "hero",
+      "sectionName": "Hero Section",
+      "slotLabel": "Hero Swipe Image 4",
+      "expectedType": "image",
+      "recommendedCategory": "General Website Media",
+      "assignedAssetId": "asset_1798204738767_t5b7b7",
+      "publicId": "weekly_ai_tools/cnjo4vqt4iftimajn87o",
+      "secureUrl": "https://res.cloudinary.com/militotech/image/upload/v1798204738/weekly_ai_tools/cnjo4vqt4iftimajn87o.jpg",
+      "posterUrl": "",
+      "resourceType": "image",
+      "assetTitle": "1003347218",
+      "visible": true,
+      "displayOrder": 4,
+      "focalPosition": "center",
+      "objectFit": "cover",
+      "altText": "Hero Swipe Image 4",
+      "updatedByUid": "Nzc1pTQAyIPy3I7NjbQiQBAB7M03",
+      "createdAt": "2026-12-25T13:19:00.085Z",
+      "updatedAt": "2026-12-25T13:19:00.085Z"
     },
     "introducing-archive-image-1": {
       "altText": "Under Searchable Telegram Archive — Full-Width Card 1 (Left)",
@@ -887,6 +931,28 @@
       "publicId": "weekly_ai_tools/qmf6bm4imrd8sdwxmqx9",
       "_localPublishAt": 1798164646236
     },
+    "hero-swipe-media-5-0ojg63e1": {
+      "slotId": "hero-swipe-media-5-0ojg63e1",
+      "sectionId": "hero",
+      "sectionName": "Hero Section",
+      "slotLabel": "Hero Swipe Image 5",
+      "expectedType": "image",
+      "recommendedCategory": "General Website Media",
+      "assignedAssetId": "asset_1798204944739_fl767o",
+      "publicId": "weekly_ai_tools/j7r7moesjqgfnstydlkv",
+      "secureUrl": "https://res.cloudinary.com/militotech/image/upload/v1798204944/weekly_ai_tools/j7r7moesjqgfnstydlkv.jpg",
+      "posterUrl": "",
+      "resourceType": "image",
+      "assetTitle": "1003364703",
+      "visible": true,
+      "displayOrder": 5,
+      "focalPosition": "center",
+      "objectFit": "cover",
+      "altText": "Hero Swipe Image 5",
+      "updatedByUid": "Nzc1pTQAyIPy3I7NjbQiQBAB7M03",
+      "createdAt": "2026-12-25T13:22:25.800Z",
+      "updatedAt": "2026-12-25T13:22:25.800Z"
+    },
     "resource-ai-advertisement": {
       "updatedByUid": "Nzc1pTQAyIPy3I7NjbQiQBAB7M03",
       "createdAt": {
@@ -1254,9 +1320,6 @@
       "slotLabel": "Hero Swipe Image 2",
       "expectedType": "image",
       "recommendedCategory": "General Website Media",
-      "assignedAssetId": "asset_1798203428268_i1h1ff",
-      "publicId": "weekly_ai_tools/bp1fc63mxr9ak14ynhgl",
-      "secureUrl": "https://res.cloudinary.com/militotech/image/upload/v1798203427/weekly_ai_tools/bp1fc63mxr9ak14ynhgl.jpg",
       "posterUrl": "",
       "resourceType": "image",
       "assetTitle": "1003472535",
@@ -1267,7 +1330,32 @@
       "altText": "Hero Swipe Image 2",
       "updatedByUid": "Nzc1pTQAyIPy3I7NjbQiQBAB7M03",
       "createdAt": "2026-12-25T12:57:09.282Z",
-      "updatedAt": "2026-12-25T12:57:09.282Z"
+      "secureUrl": "https://res.cloudinary.com/militotech/image/upload/v1798204480/weekly_ai_tools/dmaeaqjlbgxlmenpgixl.jpg",
+      "assignedAssetId": "asset_1798204481591_ftsbew",
+      "publicId": "weekly_ai_tools/dmaeaqjlbgxlmenpgixl",
+      "updatedAt": "2026-12-25T13:14:43.009Z"
+    },
+    "hero-swipe-media-6-0szp9zje": {
+      "slotId": "hero-swipe-media-6-0szp9zje",
+      "sectionId": "hero",
+      "sectionName": "Hero Section",
+      "slotLabel": "Hero Swipe Image 6",
+      "expectedType": "image",
+      "recommendedCategory": "General Website Media",
+      "assignedAssetId": "asset_1798205056680_5b4a4h",
+      "publicId": "weekly_ai_tools/agexsn3heofydigqksyr",
+      "secureUrl": "https://res.cloudinary.com/militotech/image/upload/v1798205056/weekly_ai_tools/agexsn3heofydigqksyr.jpg",
+      "posterUrl": "",
+      "resourceType": "image",
+      "assetTitle": "1003218053",
+      "visible": true,
+      "displayOrder": 6,
+      "focalPosition": "center",
+      "objectFit": "cover",
+      "altText": "Hero Swipe Image 6",
+      "updatedByUid": "Nzc1pTQAyIPy3I7NjbQiQBAB7M03",
+      "createdAt": "2026-12-25T13:24:18.081Z",
+      "updatedAt": "2026-12-25T13:24:18.081Z"
     },
     "hero-primary-video": {
       "slotId": "hero-primary-video",
@@ -1288,6 +1376,6 @@
       "_localPublishAt": 1798164646236
     }
   },
-  "fetchedAt": 1798204029939,
+  "fetchedAt": 1798207422944,
   "deletedSlots": {}
 }

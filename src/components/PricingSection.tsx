@@ -78,12 +78,6 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(({
         {/* 1. OFFER INTRODUCTION (Immediate zero-latency render) */}
         {!hidden.has('header') && (
           <div className="mx-auto max-w-2xl text-center space-y-4">
-            <p
-              data-palette-accent="true"
-              className="text-xs font-mono-num font-bold uppercase tracking-[0.2em] text-[#285200]"
-            >
-              {offer.offerBadgeLabel}
-            </p>
 
             {offer.isRecoveryActive && !isActivelyEditing ? (
               <EditorialHeadline
@@ -125,7 +119,7 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(({
 
             <div
               data-pricing-intro-copy="true"
-              className={`pricing-light-ash-accent text-[16px] sm:text-lg text-[#121315] leading-[1.62] text-balance ${
+              className={`pricing-light-ash-accent text-[18px] italic text-[#121315] leading-[1.68] text-balance ${
                 /^#f{3,6}$/i.test(
                   (ve?.activeTextStyles.pricing_intro_lead?.color || '').trim()
                 )
