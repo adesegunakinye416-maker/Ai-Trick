@@ -5,6 +5,16 @@
     },
     "problem_owner_headline": {
       "align": "center"
+    },
+    "blk_urgency_line_blk_text": {
+      "bold": true,
+      "fontSizePx": 22,
+      "align": "center"
+    },
+    "blk_urgency_be_blk_text": {
+      "bold": true,
+      "fontSizePx": 22,
+      "align": "center"
     }
   },
   "mediaSettings": {
@@ -163,5 +173,5 @@
       "inlineTitle": "1003541356"
     }
   },
-  "updatedAt": 1798165500000
+  "updatedAt": 1798235648579
 }

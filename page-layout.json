@@ -687,11 +687,53 @@
       "updatedAt": 1797561297954
     },
     {
+      "sectionId": "urgency-note",
+      "kind": "custom",
+      "title": "Urgency Note",
+      "anchorLabel": "Urgency Note",
+      "order": 12,
+      "visible": true,
+      "isPublic": true,
+      "padding": "normal",
+      "palette": {
+        "presetId": "midnight-navy-lime",
+        "background": "#101323",
+        "surface": "#161A2E",
+        "text": "#F5F6F8",
+        "mutedText": "#9BA3B8",
+        "accent": "#C8F542",
+        "accentText": "#101323",
+        "borderColor": "#272C44"
+      },
+      "hiddenElements": [],
+      "blocks": [
+        {
+          "id": "urgency_line_blk",
+          "type": "text",
+          "placement": "top",
+          "spaceAfter": "tight",
+          "text": "Every minute you miss this opportunity taking advantage of this offer other students steal that opportunity from you",
+          "align": "center",
+          "tone": "normal"
+        },
+        {
+          "id": "urgency_be_blk",
+          "type": "text",
+          "placement": "top",
+          "spaceAfter": "normal",
+          "text": "Be part of the lucky student now",
+          "align": "center",
+          "tone": "normal"
+        }
+      ],
+      "updatedAt": 1798235648579
+    },
+    {
       "sectionId": "final-cta",
       "kind": "builtin",
       "title": "Final Proof & Closing CTA",
       "anchorLabel": "Final Proof & Closing CTA",
-      "order": 12,
+      "order": 13,
       "visible": true,
       "isPublic": true,
       "padding": "normal",
@@ -710,5 +752,5 @@
       "updatedAt": 1797561297954
     }
   ],
-  "updatedAt": 1798165500000
+  "updatedAt": 1798235648579
 }
