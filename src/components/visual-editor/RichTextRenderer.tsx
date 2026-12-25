@@ -332,7 +332,11 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = ({
 
     if (Object.keys(tokenStyle).length > 0) {
       return (
-        <span key={idx} style={tokenStyle}>
+        <span
+          key={idx}
+          style={tokenStyle}
+          data-inline-color={token.color ? token.color.toUpperCase() : undefined}
+        >
           {content}
         </span>
       );

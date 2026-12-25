@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { fetchContentJsonWithStaticFallback } from './utils/staticContentFallback';
 import React, {
   Suspense,
   useState,
@@ -743,8 +744,11 @@ export default function App() {
 
     // 1. Immediate server-cached Firestore snapshot fallback so mobile / restricted connections
     // receive all live media assets without waiting for Firestore WebChannel.
-    fetch('/api/section-assignments', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
+    fetchContentJsonWithStaticFallback<{ assignments?: Record<string, SectionAssignmentWithSync> }>(
+      '/api/section-assignments',
+      '/static-api/section-assignments.json',
+      { cache: 'no-store' }
+    )
       .then((data) => {
         if (!active || !data || !data.assignments) return;
         const apiMap = data.assignments as Record<string, SectionAssignmentWithSync>;
@@ -919,8 +923,10 @@ export default function App() {
     window.addEventListener(LANDING_COPY_UPDATED_EVENT, syncLocalCopy);
     window.addEventListener('storage', syncLocalCopy);
 
-    fetch('/api/landing-copy')
-      .then((res) => (res.ok ? res.json() : null))
+    fetchContentJsonWithStaticFallback<unknown>(
+      '/api/landing-copy',
+      '/static-api/landing-copy.json'
+    )
       .then((data) => {
         if (!data) return;
         const { sanitized } = validateLandingCopyPayload(data);
@@ -1012,8 +1018,10 @@ export default function App() {
     window.addEventListener(PAGE_LAYOUT_UPDATED_EVENT, syncLocalLayout);
     window.addEventListener('storage', syncLocalLayout);
 
-    fetch('/api/page-layout')
-      .then((res) => (res.ok ? res.json() : null))
+    fetchContentJsonWithStaticFallback<unknown>(
+      '/api/page-layout',
+      '/static-api/page-layout.json'
+    )
       .then((data) => {
         if (!data) return;
         const { sanitized } = validatePageLayoutPayload(data);
@@ -1114,8 +1122,10 @@ export default function App() {
     );
     window.addEventListener('storage', syncLocalSection2);
 
-    fetch('/api/section2-sales-letter')
-      .then((res) => (res.ok ? res.json() : null))
+    fetchContentJsonWithStaticFallback<{ saved?: boolean; document?: unknown }>(
+      '/api/section2-sales-letter',
+      '/static-api/section2-sales-letter.json'
+    )
       .then((data) => {
         if (!data || !data.saved || !data.document) return;
         const { sanitized } = validateSection2SalesLetterDocument(data.document);
@@ -1204,8 +1214,10 @@ export default function App() {
     window.addEventListener(VISUAL_EDITOR_UPDATED_EVENT, syncLocalVisualMeta);
     window.addEventListener('storage', syncLocalVisualMeta);
 
-    fetch('/api/visual-editor/published')
-      .then((res) => (res.ok ? res.json() : null))
+    fetchContentJsonWithStaticFallback<unknown>(
+      '/api/visual-editor/published',
+      '/static-api/visual-editor-published.json'
+    )
       .then((data) => {
         if (!data) return;
         const parsed = sanitizeVisualEditorMeta(data);
@@ -2199,7 +2211,7 @@ const LandingPageContent: React.FC<LandingPageContentProps> = ({
                   id="pricing-and-offer"
                   data-section-id="pricing-and-offer"
                   aria-busy="true"
-                  className="min-h-[600px] bg-[#F5F5F0] border-b border-[#151515]/10"
+                  className="min-h-[600px] bg-[#DDE0DC] border-b border-[#121315]/15"
                 />
               }
             >

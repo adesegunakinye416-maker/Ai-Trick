@@ -446,3 +446,23 @@ section[data-palette-custom="true"] .hero-edge-blur-right {
   content-visibility: auto;
   contain-intrinsic-size: auto 900px;
 }
+
+.pricing-light-ash-accent [data-inline-color="#C8F542"],
+.pricing-light-ash-accent [data-inline-color="#D4F862"],
+.pricing-light-ash-accent [data-inline-color="#B8E82C"],
+.pricing-light-ash-accent [data-inline-color="#A3E635"] {
+  color: #285200 !important;
+}
+
+.pricing-light-ash-accent u {
+  text-decoration-color: #285200 !important;
+}
+
+.pricing-light-ash-accent [data-inline-media-key] > span {
+  border-color: rgba(18, 19, 21, 0.22) !important;
+  box-shadow: 0 14px 36px rgba(16, 17, 20, 0.22) !important;
+}
+
+.pricing-light-ash-accent mark {
+  box-shadow: inset 0 0 0 1px rgba(18, 19, 21, 0.14);
+}

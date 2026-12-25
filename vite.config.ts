@@ -32,6 +32,69 @@ export default defineConfig(({ command }) => {
           }
         },
       },
+      // Emits sanitized public JSON snapshots into dist/static-api/ so static
+      // hosts like Netlify (without server.ts) still serve the latest edits.
+      {
+        name: 'emit-static-site-snapshots',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(rootDir, 'dist');
+          const outDir = path.resolve(distDir, 'static-api');
+          if (!fs.existsSync(distDir)) return;
+          fs.mkdirSync(outDir, { recursive: true });
+
+          const readJson = (fileName: string): Record<string, unknown> | null => {
+            const fullPath = path.resolve(rootDir, fileName);
+            if (!fs.existsSync(fullPath)) return null;
+            try {
+              return JSON.parse(fs.readFileSync(fullPath, 'utf8')) as Record<string, unknown>;
+            } catch {
+              return null;
+            }
+          };
+
+          const copyJson = (srcFile: string, outFile: string) => {
+            const data = readJson(srcFile);
+            if (!data) return;
+            fs.writeFileSync(path.resolve(outDir, outFile), JSON.stringify(data), 'utf8');
+          };
+
+          copyJson('landing-copy-overrides.json', 'landing-copy.json');
+          copyJson('page-layout.json', 'page-layout.json');
+          copyJson('visual-editor-published.json', 'visual-editor-published.json');
+
+          const section2 = readJson('section2-sales-letter.json');
+          if (section2) {
+            fs.writeFileSync(
+              path.resolve(outDir, 'section2-sales-letter.json'),
+              JSON.stringify({ saved: true, document: section2 }),
+              'utf8'
+            );
+          }
+
+          const assignmentsCache = readJson('section-assignments-cache.json');
+          if (assignmentsCache && typeof assignmentsCache.assignments === 'object' && assignmentsCache.assignments !== null) {
+            const sanitizedAssignments: Record<string, Record<string, unknown>> = {};
+            for (const [slotId, rec] of Object.entries(assignmentsCache.assignments as Record<string, unknown>)) {
+              if (!rec || typeof rec !== 'object') continue;
+              const { updatedByUid: _omitted, ...publicRec } = rec as Record<string, unknown>;
+              sanitizedAssignments[slotId] = publicRec;
+            }
+            fs.writeFileSync(
+              path.resolve(outDir, 'section-assignments.json'),
+              JSON.stringify({
+                assignments: sanitizedAssignments,
+                fetchedAt: assignmentsCache.fetchedAt ?? Date.now(),
+                deletedSlots: Array.isArray(assignmentsCache.deletedSlots) ? assignmentsCache.deletedSlots : [],
+              }),
+              'utf8'
+            );
+          }
+        },
+      },
     ],
     resolve: {
       alias: {

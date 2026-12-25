@@ -67,7 +67,7 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(({
       data-offer-expired={offer.isExpired ? 'true' : 'false'}
       data-palette-custom={isPaletteCustom ? 'true' : undefined}
       style={paletteStyle as React.CSSProperties | undefined}
-      className={`scroll-mt-16 sm:scroll-mt-20 py-16 sm:py-24 lg:py-28 bg-[#F5F5F0] text-[#151515] border-b border-[#151515]/10 ${paddingClass}`}
+      className={`scroll-mt-16 sm:scroll-mt-20 py-16 sm:py-24 lg:py-28 bg-[#DDE0DC] text-[#121315] border-b border-[#121315]/15 ${paddingClass}`}
     >
       {topBlocks && (
         <div className="mx-auto max-w-6xl px-4 sm:px-8 lg:px-10 mb-8 sm:mb-10">
@@ -80,7 +80,7 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(({
           <div className="mx-auto max-w-2xl text-center space-y-4">
             <p
               data-palette-accent="true"
-              className="text-xs font-mono-num font-semibold uppercase tracking-[0.2em] text-[#C8F542]"
+              className="text-xs font-mono-num font-bold uppercase tracking-[0.2em] text-[#285200]"
             >
               {offer.offerBadgeLabel}
             </p>
@@ -104,8 +104,8 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(({
                 value={copy.headline}
                 as="h2"
                 label="Pricing Section Headline"
-                accentClassName="text-[#C8F542]"
-                className="font-extrabold tracking-[-0.02em] text-balance text-[26px] sm:text-4xl lg:text-[42px] leading-[1.12] text-[#151515] text-center mx-auto"
+                accentClassName="text-[#285200]"
+                className="font-extrabold tracking-[-0.02em] text-balance text-[26px] sm:text-4xl lg:text-[42px] leading-[1.12] text-[#121315] text-center mx-auto"
                 renderReadContent={(txt, defaultNode) => {
                   if (/[*_={]/.test(txt) || ve?.activeTextStyles.pricing_headline) {
                     return defaultNode;
@@ -125,11 +125,11 @@ export const PricingSection: React.FC<PricingSectionProps> = React.memo(({
 
             <div
               data-pricing-intro-copy="true"
-              className={`text-[16px] sm:text-lg text-[#151515] leading-[1.62] text-balance ${
+              className={`pricing-light-ash-accent text-[16px] sm:text-lg text-[#121315] leading-[1.62] text-balance ${
                 /^#f{3,6}$/i.test(
                   (ve?.activeTextStyles.pricing_intro_lead?.color || '').trim()
                 )
-                  ? '[&>*]:!text-[#151515]'
+                  ? '[&>*]:!text-[#121315]'
                   : ''
               }`}
             >
