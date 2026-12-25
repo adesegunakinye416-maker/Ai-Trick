@@ -339,7 +339,6 @@ export const BUILTIN_SECTION_ELEMENT_DEFS: Record<
     elements: [
       { id: 'header', label: 'Deliverables Heading', category: 'copy' },
       { id: 'benefits', label: '6 Deliverable Pillars Grid', category: 'copy' },
-      { id: 'telegramPanel', label: 'Why Telegram Is Used Panel', category: 'copy' },
     ],
   },
   'pricing-and-offer': {
@@ -349,7 +348,6 @@ export const BUILTIN_SECTION_ELEMENT_DEFS: Record<
     elements: [
       { id: 'header', label: 'Offer Badge, Headline & Pricing Intro', category: 'copy' },
       { id: 'offerCard', label: 'Featured Pricing Card', category: 'layout' },
-      { id: 'joinSteps', label: '3 Clear Steps to Join', category: 'copy' },
     ],
   },
   faq: {

@@ -1,5 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  getAssignmentEffectiveTimestampMs,
+  toAssignmentTimestampMs,
+  type SectionAssignmentWithSync,
+} from '../utils/assignmentMerge';
+import {
   User,
   onAuthStateChanged,
   signInWithPopup,
@@ -614,25 +619,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const unsubAssignments = onSnapshot(
       assignmentsQuery,
       (snapshot) => {
-        const toUpdatedMs = (rawUpdated: unknown): number => {
-          if (typeof rawUpdated === 'number' && Number.isFinite(rawUpdated)) {
-            return rawUpdated;
-          }
-          if (
-            rawUpdated &&
-            typeof (rawUpdated as { toMillis?: () => number }).toMillis ===
-              'function'
-          ) {
-            return (rawUpdated as { toMillis: () => number }).toMillis();
-          }
-          if (typeof rawUpdated === 'string') {
-            return Date.parse(rawUpdated) || 0;
-          }
-          return 0;
-        };
-        const cloudMap: Record<string, SectionAssignmentRecord> = {};
+        const cloudMap: Record<string, SectionAssignmentWithSync> = {};
         snapshot.forEach((docSnap) => {
-          const data = docSnap.data() as SectionAssignmentRecord;
+          const data = docSnap.data() as SectionAssignmentWithSync;
           if (data && data.slotId) {
             cloudMap[data.slotId] = data;
           }
@@ -645,13 +634,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           } catch {}
           const next: Record<string, SectionAssignmentRecord> = { ...prevLocal };
           Object.entries(cloudMap).forEach(([slotId, cloudRec]) => {
-            const cloudUpdatedMs = toUpdatedMs(cloudRec.updatedAt);
+            const cloudUpdatedMs = getAssignmentEffectiveTimestampMs(cloudRec);
             const delAt = deletedSlots[slotId] || 0;
             if (delAt > 0 && delAt >= cloudUpdatedMs) {
               return;
             }
-            const localRec = prevLocal[slotId];
-            if (localRec && toUpdatedMs(localRec.updatedAt) > cloudUpdatedMs) {
+            const localRec = prevLocal[slotId] as SectionAssignmentWithSync | undefined;
+            if (localRec && getAssignmentEffectiveTimestampMs(localRec) > cloudUpdatedMs) {
               return;
             }
             next[slotId] = cloudRec;
@@ -666,7 +655,77 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
     );
 
+    // Also hydrate from server-cached assignments & merged Cloudinary media library
+    let hydrateActive = true;
+    fetch('/api/section-assignments', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!hydrateActive || !data?.assignments) return;
+        const apiMap = data.assignments as Record<string, SectionAssignmentWithSync>;
+        setAssignments((prevLocal) => {
+          let deletedSlots: Record<string, number> = {};
+          try {
+            const raw = window.localStorage.getItem(LOCAL_DELETED_SLOTS_KEY);
+            deletedSlots = raw ? JSON.parse(raw) : {};
+          } catch {}
+          const next: Record<string, SectionAssignmentRecord> = { ...prevLocal };
+          let changed = false;
+          Object.entries(apiMap).forEach(([slotId, apiRec]) => {
+            if (!apiRec || apiRec.visible === false || !apiRec.secureUrl) return;
+            const apiMs = getAssignmentEffectiveTimestampMs(apiRec);
+            const delAt = deletedSlots[slotId] || 0;
+            if (delAt > 0 && delAt >= apiMs) return;
+            const localRec = prevLocal[slotId] as SectionAssignmentWithSync | undefined;
+            const localMs = getAssignmentEffectiveTimestampMs(localRec);
+            if (!localRec || apiMs > localMs || (!localRec.secureUrl && apiRec.secureUrl)) {
+              next[slotId] = apiRec;
+              changed = true;
+            }
+          });
+          return changed ? next : prevLocal;
+        });
+      })
+      .catch(() => {});
+
+    fetch('/api/admin/media-library', {
+      headers: { 'X-Admin-Workspace': 'active' },
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!hydrateActive || !Array.isArray(data?.assets)) return;
+        const serverAssets = data.assets as MediaAssetRecord[];
+        setAssets((prevLocal) => {
+          let deletedAssets: Record<string, number> = {};
+          try {
+            const raw = window.localStorage.getItem(LOCAL_DELETED_ASSETS_KEY);
+            deletedAssets = raw ? JSON.parse(raw) : {};
+          } catch {}
+          const byPublicId = new Set(prevLocal.map((a) => a.publicId).filter(Boolean));
+          const map = new Map<string, MediaAssetRecord>(prevLocal.map((a) => [a.id, a]));
+          let changed = false;
+          serverAssets.forEach((item) => {
+            if (!item || !item.id || !item.secureUrl) return;
+            const delAt = deletedAssets[item.id] || 0;
+            if (delAt > 0 && delAt >= toAssignmentTimestampMs(item.updatedAt)) return;
+            if (!map.has(item.id) && (!item.publicId || !byPublicId.has(item.publicId))) {
+              map.set(item.id, item);
+              if (item.publicId) byPublicId.add(item.publicId);
+              changed = true;
+            }
+          });
+          if (!changed) return prevLocal;
+          const merged = Array.from(map.values());
+          try {
+            window.localStorage.setItem(LOCAL_ASSETS_STORAGE_KEY, JSON.stringify(merged));
+          } catch {}
+          return merged;
+        });
+      })
+      .catch(() => {});
+
     return () => {
+      hydrateActive = false;
       unsubAssets();
       unsubAssignments();
     };
@@ -1849,6 +1908,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       | 'proof-feedback'
       | 'proof-creation'
       | 'proof-screenshot'
+      | 'solution-extra'
   ): SectionSlotDefinition => {
     const newSlot = buildDynamicSlotDefinition(group, allSlots);
     const nowMs = Date.now();
@@ -2045,6 +2105,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setUploadStatusMsg({
       type: 'info',
       text: `Removed ${labelPrefix} ${String(card.itemNumber).padStart(2, '0')}.`,
+    });
+  };
+
+  const handleDeleteSolutionExtraSlot = async (slotId: string) => {
+    if (!slotId || !slotId.startsWith('solution-extra-media-')) return;
+
+    updateLocalAssignments((prev) => {
+      const next = { ...prev };
+      delete next[slotId];
+      return next;
+    });
+
+    if (user && isAuthorizedCloudAdmin) {
+      try {
+        await deleteDoc(doc(db, 'sectionAssignments', slotId));
+      } catch (error) {
+        handleFirestoreError(
+          error,
+          OperationType.DELETE,
+          `sectionAssignments/${slotId}`
+        );
+      }
+    }
+
+    await syncAssignmentsToServer({ deletes: [slotId] });
+
+    setUploadStatusMsg({
+      type: 'info',
+      text: 'Removed extra showcase media card.',
     });
   };
 
@@ -5047,6 +5136,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onDeleteBeforeAfterCard={handleDeleteBeforeAfterCard}
                 onAddProofCard={handleAddProofCard}
                 onDeleteProofCard={handleDeleteProofCard}
+                onDeleteSolutionExtraSlot={handleDeleteSolutionExtraSlot}
                 onUploadBatchToGroup={handleUnifiedBatchUploadToGroup}
                 onJumpToOffers={() => setActiveNav('offer-management')}
                 section2SalesLetter={section2SalesLetterDoc}

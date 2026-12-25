@@ -4,6 +4,7 @@ import {
   Check,
   Eye,
   EyeOff,
+  ImagePlus,
   Loader2,
   Pencil,
   Plus,
@@ -15,7 +16,10 @@ import {
   X,
 } from 'lucide-react';
 import { useOptionalVisualEditor } from '../../context/VisualEditorContext';
-import { CustomSectionTemplateKey } from '../../utils/pageBuilder';
+import {
+  CustomSectionTemplateKey,
+  createNewBlock,
+} from '../../utils/pageBuilder';
 
 const SECTION_TEMPLATES: Array<{
   id: CustomSectionTemplateKey;
@@ -48,9 +52,64 @@ export const VisualEditorDock: React.FC = () => {
   const ve = useOptionalVisualEditor();
   const [showAddSectionModal, setShowAddSectionModal] = useState(false);
 
-  if (!ve || !ve.isAdminEligible || !ve.isEditMode) {
+  if (!ve || !ve.isAdminEligible || !ve.isEditMode || ve.isWritingFocused) {
     return null;
   }
+
+  const handleQuickAddMedia = () => {
+    const sections = ve.activePageSections.filter((s) => s.visible);
+    const fallbackSec = sections[0] || ve.activePageSections[0];
+    let targetSectionId = fallbackSec?.sectionId || '';
+
+    // Prefer the visible section currently closest to the center of the viewport
+    const midY = window.innerHeight / 2;
+    let bestDist = Infinity;
+    for (const sec of sections) {
+      const el = document.querySelector<HTMLElement>(
+        `[data-section-id="${sec.sectionId}"], #${CSS.escape(sec.sectionId)}`
+      );
+      if (!el) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.height <= 0) continue;
+      const dist =
+        rect.top <= midY && rect.bottom >= midY
+          ? 0
+          : Math.min(Math.abs(rect.top - midY), Math.abs(rect.bottom - midY));
+      if (dist < bestDist) {
+        bestDist = dist;
+        targetSectionId = sec.sectionId;
+      }
+    }
+
+    if (!targetSectionId) {
+      const created = ve.addCustomSection('single-media-spotlight');
+      const mediaBlk = created.blocks.find((b) => b.type === 'single-media');
+      if (mediaBlk) {
+        ve.openMediaInspector({
+          kind: 'page-block',
+          sectionId: created.sectionId,
+          blockId: mediaBlk.id,
+          side: 'single',
+          title: 'Upload Image or Video',
+          defaultAspect: 'auto',
+          expectedType: 'any',
+        });
+      }
+      return;
+    }
+
+    const blk = createNewBlock('single-media', 'bottom');
+    ve.insertPageBlock(targetSectionId, blk);
+    ve.openMediaInspector({
+      kind: 'page-block',
+      sectionId: targetSectionId,
+      blockId: blk.id,
+      side: 'single',
+      title: 'Upload Image or Video',
+      defaultAspect: 'auto',
+      expectedType: 'any',
+    });
+  };
 
   if (ve.isPreviewMode) {
     return (
@@ -102,17 +161,32 @@ export const VisualEditorDock: React.FC = () => {
                 <span className="hidden md:inline">Visual Editing</span>
               </span>
 
-              {ve.hasUnsavedChanges ? (
+              {ve.autoPublishState === 'saving' || ve.isPublishing ? (
                 <span
                   data-testid="unsaved-changes-indicator"
-                  className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300 whitespace-nowrap"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#C8F542]/15 px-2 py-0.5 text-[10px] font-bold text-[#C8F542] whitespace-nowrap"
                 >
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-                  <span>Unsaved</span>
+                  <Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />
+                  <span>Publishing…</span>
+                </span>
+              ) : ve.autoPublishState === 'error' ? (
+                <span
+                  data-testid="unsaved-changes-indicator"
+                  className="inline-flex items-center gap-1 rounded-full bg-red-500/20 px-2 py-0.5 text-[10px] font-bold text-red-300 whitespace-nowrap"
+                >
+                  <span>Retry Publish</span>
+                </span>
+              ) : ve.hasUnsavedChanges ? (
+                <span
+                  data-testid="unsaved-changes-indicator"
+                  className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200 whitespace-nowrap"
+                >
+                  <span>Saving live…</span>
                 </span>
               ) : (
-                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[#9BA3B8] whitespace-nowrap">
-                  Synced
+                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[#C8F542]/90 whitespace-nowrap">
+                  <Check className="h-3 w-3" aria-hidden="true" />
+                  <span>Published live</span>
                 </span>
               )}
 
@@ -164,6 +238,17 @@ export const VisualEditorDock: React.FC = () => {
             >
               <Plus className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-[#C8F542]" aria-hidden="true" />
               <span>Section</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="visual-editor-add-media"
+              onClick={handleQuickAddMedia}
+              title="Insert and upload a new image or video into this section"
+              className="inline-flex h-7 sm:h-8 shrink-0 items-center gap-0.5 sm:gap-1 rounded-lg border border-[#C8F542]/45 bg-[#C8F542]/12 px-1.5 sm:px-2.5 text-[10.5px] sm:text-[11px] font-bold text-[#C8F542] hover:bg-[#C8F542]/20 cursor-pointer whitespace-nowrap"
+            >
+              <ImagePlus className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+              <span>Media</span>
             </button>
 
             <button
@@ -332,6 +417,22 @@ export const VisualEditorDock: React.FC = () => {
                         .getElementById(created.sectionId)
                         ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     });
+                    if (tpl.id === 'single-media-spotlight') {
+                      const mediaBlk = created.blocks.find(
+                        (b) => b.type === 'single-media'
+                      );
+                      if (mediaBlk) {
+                        ve.openMediaInspector({
+                          kind: 'page-block',
+                          sectionId: created.sectionId,
+                          blockId: mediaBlk.id,
+                          side: 'single',
+                          title: 'Upload Spotlight Image or Video',
+                          defaultAspect: 'auto',
+                          expectedType: 'any',
+                        });
+                      }
+                    }
                   }}
                   className="rounded-xl border border-white/15 bg-[#101323] p-3.5 text-left transition-colors hover:border-[#C8F542] cursor-pointer"
                 >

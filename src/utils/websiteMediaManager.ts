@@ -11,7 +11,8 @@ export type WebsiteSectionKey =
   | 'hero'
   | 'problem'
   | 'solution'
-  | 'proof';
+  | 'proof'
+  | 'bonus';
 
 export type DefaultAssetKey =
   | 'hero-video'
@@ -85,6 +86,14 @@ export const WEBSITE_MEDIA_SECTIONS: WebsiteSectionMeta[] = [
     description:
       'Member feedback captures, real AI creations across four disciplines, and Telegram channel previews.',
     publicAnchor: '#testimonials-and-proof',
+  },
+  {
+    key: 'bonus',
+    title: 'Extra Bonus — Live Tutorial Classes',
+    shortTitle: 'Bonus Classes',
+    description:
+      'Five replaceable visual placeholders for the live WhatsApp AI creation and practical tutorial topics.',
+    publicAnchor: '#bonus-live-classes',
   },
 ];
 
@@ -811,6 +820,93 @@ export const CANONICAL_WEBSITE_MEDIA_SLOTS: WebsiteMediaSlotSpec[] = [
     publicSectionId: 'testimonials-and-proof',
     defaultOrder: 13,
     searchKeywords: ['proof', 'telegram', 'screenshot', 'channel', 'demonstrations'],
+  },
+
+  // 4. Extra Bonus — Live AI Creation & Practical Tutorial Classes
+  {
+    slotId: 'bonus-live-class-1',
+    websiteSectionKey: 'bonus',
+    websiteSectionTitle: 'Extra Bonus — Live Tutorial Classes',
+    categoryLabel: 'Live WhatsApp Tutorial Topics',
+    slotName: 'Topic 01 — Baby Podcast Videos',
+    description: 'Replaceable image or video preview for the Baby podcast videos live tutorial topic.',
+    expectedType: 'any',
+    recommendedCategory: 'AI Video Examples',
+    aspectRatio: '4:3',
+    defaultFocalPosition: 'center',
+    defaultObjectFit: 'cover',
+    defaultAltText: 'Baby podcast videos tutorial topic preview',
+    publicSectionId: 'bonus-live-classes',
+    defaultOrder: 1,
+    searchKeywords: ['bonus', 'baby', 'podcast', 'videos', 'live', 'tutorial', 'whatsapp'],
+  },
+  {
+    slotId: 'bonus-live-class-2',
+    websiteSectionKey: 'bonus',
+    websiteSectionTitle: 'Extra Bonus — Live Tutorial Classes',
+    categoryLabel: 'Live WhatsApp Tutorial Topics',
+    slotName: 'Topic 02 — Image Animation',
+    description: 'Replaceable image or video preview for the Image animation live tutorial topic.',
+    expectedType: 'any',
+    recommendedCategory: 'Animation Examples',
+    aspectRatio: '4:3',
+    defaultFocalPosition: 'center',
+    defaultObjectFit: 'cover',
+    defaultAltText: 'Image animation tutorial topic preview',
+    publicSectionId: 'bonus-live-classes',
+    defaultOrder: 2,
+    searchKeywords: ['bonus', 'image', 'animation', 'live', 'tutorial', 'whatsapp'],
+  },
+  {
+    slotId: 'bonus-live-class-3',
+    websiteSectionKey: 'bonus',
+    websiteSectionTitle: 'Extra Bonus — Live Tutorial Classes',
+    categoryLabel: 'Live WhatsApp Tutorial Topics',
+    slotName: 'Topic 03 — Short AI Dramas',
+    description: 'Replaceable image or video preview for the Short AI dramas live tutorial topic.',
+    expectedType: 'any',
+    recommendedCategory: 'AI Video Examples',
+    aspectRatio: '4:3',
+    defaultFocalPosition: 'center',
+    defaultObjectFit: 'cover',
+    defaultAltText: 'Short AI dramas tutorial topic preview',
+    publicSectionId: 'bonus-live-classes',
+    defaultOrder: 3,
+    searchKeywords: ['bonus', 'short', 'ai', 'dramas', 'storytelling', 'live', 'tutorial'],
+  },
+  {
+    slotId: 'bonus-live-class-4',
+    websiteSectionKey: 'bonus',
+    websiteSectionTitle: 'Extra Bonus — Live Tutorial Classes',
+    categoryLabel: 'Live WhatsApp Tutorial Topics',
+    slotName: 'Topic 04 — Impossible AI Videos & Imaginative Scenes',
+    description: 'Replaceable image or video preview for the Impossible AI videos and imaginative scenes live tutorial topic.',
+    expectedType: 'any',
+    recommendedCategory: 'AI Video Examples',
+    aspectRatio: '4:3',
+    defaultFocalPosition: 'center',
+    defaultObjectFit: 'cover',
+    defaultAltText: 'Impossible AI videos and imaginative scenes tutorial topic preview',
+    publicSectionId: 'bonus-live-classes',
+    defaultOrder: 4,
+    searchKeywords: ['bonus', 'impossible', 'imaginative', 'scenes', 'videos', 'live', 'tutorial'],
+  },
+  {
+    slotId: 'bonus-live-class-5',
+    websiteSectionKey: 'bonus',
+    websiteSectionTitle: 'Extra Bonus — Live Tutorial Classes',
+    categoryLabel: 'Live WhatsApp Tutorial Topics',
+    slotName: 'Topic 05 — Realistic AI Video Creation',
+    description: 'Replaceable image or video preview for the Realistic AI video creation live tutorial topic.',
+    expectedType: 'any',
+    recommendedCategory: 'AI Video Examples',
+    aspectRatio: '4:3',
+    defaultFocalPosition: 'center',
+    defaultObjectFit: 'cover',
+    defaultAltText: 'Realistic AI video creation tutorial topic preview',
+    publicSectionId: 'bonus-live-classes',
+    defaultOrder: 5,
+    searchKeywords: ['bonus', 'realistic', 'ai', 'video', 'creation', 'live', 'tutorial'],
   },
 ];
 

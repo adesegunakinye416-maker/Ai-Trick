@@ -43,7 +43,7 @@ export const SectionArrangementWrapper: React.FC<SectionArrangementWrapperProps>
   const [showAddBlockMenu, setShowAddBlockMenu] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
-  if (!ve || !ve.isActivelyEditing) {
+  if (!ve || !ve.isActivelyEditing || ve.isWritingFocused) {
     return <>{children}</>;
   }
 
@@ -186,6 +186,27 @@ export const SectionArrangementWrapper: React.FC<SectionArrangementWrapperProps>
                       const blk = createNewBlock(choice.type, 'bottom');
                       ve.insertPageBlock(section.sectionId, blk);
                       setShowAddBlockMenu(false);
+                      if (choice.type === 'single-media') {
+                        ve.openMediaInspector({
+                          kind: 'page-block',
+                          sectionId: section.sectionId,
+                          blockId: blk.id,
+                          side: 'single',
+                          title: `Upload Image or Video (${section.title})`,
+                          defaultAspect: 'auto',
+                          expectedType: 'any',
+                        });
+                      } else if (choice.type === 'paired-images') {
+                        ve.openMediaInspector({
+                          kind: 'page-block',
+                          sectionId: section.sectionId,
+                          blockId: blk.id,
+                          side: 'left',
+                          title: `Upload Left Image (${section.title})`,
+                          defaultAspect: 'auto',
+                          expectedType: 'any',
+                        });
+                      }
                     }}
                     className="rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[#F5F6F8] hover:bg-[#C8F542] hover:text-[#101323] cursor-pointer"
                   >

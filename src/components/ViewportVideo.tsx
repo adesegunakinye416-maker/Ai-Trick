@@ -139,6 +139,7 @@ export interface ViewportVideoProps {
     isMuted: boolean;
     needsInteraction: boolean;
   }) => void;
+  onNaturalRatio?: (ratioCss: string, ratioNum: number) => void;
   onError?: () => void;
 }
 
@@ -169,6 +170,7 @@ export const ViewportVideo: React.FC<ViewportVideoProps> = React.memo(({
   rootMargin = '60px 40px 60px 40px',
   videoRef,
   onSoundStateChange,
+  onNaturalRatio,
   onError,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -487,12 +489,19 @@ export const ViewportVideo: React.FC<ViewportVideoProps> = React.memo(({
           srcSet={posterSrcSet}
           sizes={posterSizes}
           alt={alt}
-          width={1280}
-          height={720}
           referrerPolicy="no-referrer"
           loading={isHighPriority ? 'eager' : 'lazy'}
           fetchPriority={isHighPriority ? 'high' : 'low'}
           decoding={isHighPriority ? 'sync' : 'async'}
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+              onNaturalRatio?.(
+                `${img.naturalWidth} / ${img.naturalHeight}`,
+                img.naturalWidth / img.naturalHeight
+              );
+            }
+          }}
           onError={() => setPosterFailed(true)}
           className={`absolute inset-0 ${mediaClassName}`}
         />
@@ -509,6 +518,15 @@ export const ViewportVideo: React.FC<ViewportVideoProps> = React.memo(({
           autoPlay={autoPlay}
           playsInline
           preload={preferUnmuted ? 'auto' : isHighPriority ? 'metadata' : 'none'}
+          onLoadedMetadata={(e) => {
+            const vid = e.currentTarget;
+            if (vid.videoWidth > 0 && vid.videoHeight > 0) {
+              onNaturalRatio?.(
+                `${vid.videoWidth} / ${vid.videoHeight}`,
+                vid.videoWidth / vid.videoHeight
+              );
+            }
+          }}
           onLoadedData={() => setVideoReady(true)}
           onPlaying={() => setVideoReady(true)}
           onVolumeChange={(e) => {

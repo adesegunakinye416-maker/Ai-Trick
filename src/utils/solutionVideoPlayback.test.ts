@@ -132,3 +132,44 @@ test('isPlayableVideoAssignment requires visible non-empty video assignment', ()
   assert.equal(isPlayableVideoAssignment(makeAssignment({ secureUrl: '' })), false);
   assert.equal(isPlayableVideoAssignment(undefined), false);
 });
+
+test('resolveStoryVideoFrameSpec sizes landscape, portrait, and square videos cleanly', async () => {
+  const { resolveStoryVideoFrameSpec } = await import('./solutionVideoPlayback');
+
+  const landscape = resolveStoryVideoFrameSpec({
+    naturalWidth: 960,
+    naturalHeight: 540,
+  });
+  assert.equal(landscape.orientation, 'landscape');
+  assert.equal(landscape.aspectRatioCss, '960 / 540');
+
+  const portrait = resolveStoryVideoFrameSpec({
+    naturalWidth: 576,
+    naturalHeight: 1024,
+  });
+  assert.equal(portrait.orientation, 'portrait');
+  assert.equal(portrait.aspectRatioCss, '576 / 1024');
+  assert.match(portrait.maxWidthClass, /420px/);
+
+  const square = resolveStoryVideoFrameSpec({
+    naturalWidth: 1080,
+    naturalHeight: 1080,
+  });
+  assert.equal(square.orientation, 'square');
+  assert.equal(square.aspectRatioCss, '1080 / 1080');
+
+  const overridden = resolveStoryVideoFrameSpec({
+    naturalWidth: 576,
+    naturalHeight: 1024,
+    explicitAspectRatio: '16 / 9',
+  });
+  assert.equal(overridden.orientation, 'landscape');
+  assert.equal(overridden.aspectRatioCss, '16 / 9');
+
+  const fallbackPortrait = resolveStoryVideoFrameSpec({
+    fallbackAspectRatio: '4:5',
+  });
+  assert.equal(fallbackPortrait.orientation, 'portrait');
+  assert.equal(fallbackPortrait.aspectRatioCss, '4 / 5');
+});
+

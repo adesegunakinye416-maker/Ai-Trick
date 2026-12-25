@@ -1,4 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -64,8 +65,22 @@ export const MediaInspectorModal: React.FC = () => {
   const [uploadingPct, setUploadingPct] = useState<number | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [pickingPosterMode, setPickingPosterMode] = useState(false);
+  const [isDragOverStage, setIsDragOverStage] = useState(false);
 
   const target = ve?.selectedMediaTarget || null;
+
+  useEffect(() => {
+    if (!target || !ve) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        ve.closeMediaInspector();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [target, ve]);
 
   const currentInfo = useMemo(() => {
     if (!ve || !target) return null;
@@ -790,13 +805,30 @@ export const MediaInspectorModal: React.FC = () => {
     }
   };
 
-  return (
+  const expectedMediaType =
+    target.kind === 'section2-strip' ? 'any' : target.expectedType;
+
+  const uploadActionLabel = pickingPosterMode
+    ? 'Upload Poster Image'
+    : expectedMediaType === 'image'
+      ? currentInfo?.secureUrl
+        ? 'Upload Replacement Image'
+        : 'Upload Image'
+      : expectedMediaType === 'video'
+        ? currentInfo?.secureUrl
+          ? 'Upload Replacement Video'
+          : 'Upload Video'
+        : currentInfo?.secureUrl
+          ? 'Upload Replacement'
+          : 'Upload Image / Video';
+
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={`Edit Media: ${target.title}`}
       data-testid="media-inspector-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-6 backdrop-blur-sm"
+      className="fixed inset-0 z-[150] flex items-center justify-center bg-black/80 p-3 sm:p-6 backdrop-blur-sm"
       onClick={ve.closeMediaInspector}
     >
       <div
@@ -856,6 +888,28 @@ export const MediaInspectorModal: React.FC = () => {
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {target.kind !== 'section2-strip' && (
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={
+                pickingPosterMode || target.expectedType === 'image'
+                  ? 'image/*'
+                  : target.expectedType === 'video'
+                    ? 'video/*'
+                    : 'image/*,video/*'
+              }
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) {
+                  handleUploadSelection(f, pickingPosterMode ? 'image' : undefined);
+                }
+                e.target.value = '';
+              }}
+            />
+          )}
+
           {localError && (
             <div className="rounded-xl border border-red-400/40 bg-red-500/15 px-3.5 py-2.5 text-xs text-red-200">
               {localError}
@@ -1174,32 +1228,42 @@ export const MediaInspectorModal: React.FC = () => {
                   </div>
                   );
                 })() : (
-                  <div className="flex flex-col items-center justify-center py-10 text-center text-[#9BA3B8]">
-                    <ImageIcon className="h-8 w-8 opacity-50 mb-2" />
-                    <p className="text-xs font-semibold">No media currently assigned</p>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragOverStage(true);
+                    }}
+                    onDragLeave={() => setIsDragOverStage(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDragOverStage(false);
+                      const f = e.dataTransfer.files?.[0];
+                      if (f) handleUploadSelection(f);
+                    }}
+                    className={`flex w-full flex-col items-center justify-center rounded-lg border-2 border-dashed py-10 text-center transition-colors cursor-pointer ${
+                      isDragOverStage
+                        ? 'border-[#C8F542] bg-[#C8F542]/10 text-[#C8F542]'
+                        : 'border-white/15 text-[#9BA3B8] hover:border-[#C8F542]/60 hover:text-white'
+                    }`}
+                  >
+                    <UploadCloud className="h-8 w-8 text-[#C8F542] mb-2" />
+                    <p className="text-xs font-bold text-[#F5F6F8]">
+                      Click or drag & drop to upload
+                    </p>
+                    <p className="mt-1 text-[11px] text-[#9BA3B8]">
+                      {target.expectedType === 'image'
+                        ? 'Supports JPG, PNG, WebP, GIF'
+                        : target.expectedType === 'video'
+                          ? 'Supports MP4, WebM, MOV'
+                          : 'Upload any image or video directly'}
+                    </p>
+                  </button>
                 )}
               </div>
 
               {/* Action Buttons */}
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept={
-                  target.expectedType === 'image'
-                    ? 'image/*'
-                    : target.expectedType === 'video'
-                      ? 'video/*'
-                      : 'image/*,video/*'
-                }
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) handleUploadSelection(f);
-                  e.target.value = '';
-                }}
-              />
-
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -1208,7 +1272,7 @@ export const MediaInspectorModal: React.FC = () => {
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8F542] px-4 py-2 text-xs font-bold text-[#101323] hover:bg-[#d6f868] cursor-pointer"
                 >
                   <UploadCloud className="h-3.5 w-3.5" />
-                  <span>Upload Replacement</span>
+                  <span>{uploadActionLabel}</span>
                 </button>
 
                 <button
@@ -1462,7 +1526,7 @@ export const MediaInspectorModal: React.FC = () => {
               )}
 
               <div className="flex flex-wrap items-center gap-2">
-                <div className="relative flex-1 min-w-[180px]">
+                <div className="relative flex-1 min-w-[160px]">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9BA3B8]" />
                   <input
                     type="text"
@@ -1488,6 +1552,15 @@ export const MediaInspectorModal: React.FC = () => {
                     </button>
                   ))}
                 </div>
+                <button
+                  type="button"
+                  data-testid="media-inspector-library-upload-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#C8F542] px-3 py-1.5 text-xs font-bold text-[#101323] hover:bg-[#d6f868] cursor-pointer whitespace-nowrap"
+                >
+                  <UploadCloud className="h-3.5 w-3.5" />
+                  <span>Upload New</span>
+                </button>
               </div>
 
               {ve.loadingLibrary ? (
@@ -1496,9 +1569,19 @@ export const MediaInspectorModal: React.FC = () => {
                   <span>Loading Cloudinary Media Library...</span>
                 </div>
               ) : filteredAssets.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-white/15 p-6 text-center text-xs text-[#9BA3B8]">
-                  No matching assets found in Cloudinary Library. Use "Upload Replacement" to upload a new file.
-                </p>
+                <div className="rounded-xl border border-dashed border-white/15 p-6 text-center space-y-3">
+                  <p className="text-xs text-[#9BA3B8]">
+                    No matching assets found in Cloudinary Library.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8F542] px-4 py-2 text-xs font-bold text-[#101323] hover:bg-[#d6f868] cursor-pointer"
+                  >
+                    <UploadCloud className="h-3.5 w-3.5" />
+                    <span>{uploadActionLabel}</span>
+                  </button>
+                </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   {filteredAssets.map((asset) => (
@@ -1743,4 +1826,9 @@ export const MediaInspectorModal: React.FC = () => {
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalContent, document.body);
+  }
+  return modalContent;
 };

@@ -17,6 +17,7 @@ import {
   MAX_LANDING_COPY_VALUE_LENGTH,
   sanitizeLandingCopyOverrides,
 } from '../utils/landingCopy';
+import { AdminVisualCopyField } from './AdminVisualCopyField';
 
 export interface LandingCopyAdminPanelProps {
   savedOverrides: LandingCopyOverrides;
@@ -572,15 +573,13 @@ export const LandingCopyAdminPanel: React.FC<LandingCopyAdminPanelProps> = ({
                       </div>
 
                       {field.multiline ? (
-                        <textarea
+                        <AdminVisualCopyField
                           id={`copy-field-${field.key}`}
-                          rows={value.length > 160 ? 4 : 3}
                           value={value}
                           maxLength={MAX_LANDING_COPY_VALUE_LENGTH}
-                          onChange={(e) =>
-                            handleFieldChange(field.key, e.target.value)
+                          onChange={(nextVal) =>
+                            handleFieldChange(field.key, nextVal)
                           }
-                          className="w-full rounded-lg bg-[#0C0E1B] border border-[#F5F6F8]/15 px-3.5 py-2.5 text-sm text-[#F5F6F8] leading-relaxed focus:outline-none focus:border-[#C8F542] resize-y"
                         />
                       ) : (
                         <input

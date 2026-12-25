@@ -527,8 +527,13 @@ const CreationShowcaseCard: React.FC<CreationShowcaseCardProps> = ({
   const effectiveFocal = getFocalPositionStyle(
     mediaMeta?.focalPosition || assignment?.focalPosition || 'center'
   );
-  const resolvedImageRatio =
-    hasLiveVisual && !isVideo ? frame.cssAspectRatio || naturalAspectRatio : undefined;
+  const resolvedCardRatio = hasLiveVisual
+    ? isVideo
+      ? mediaMeta?.aspectRatio && mediaMeta.aspectRatio !== 'auto'
+        ? frame.cssAspectRatio
+        : naturalAspectRatio || frame.cssAspectRatio
+      : frame.cssAspectRatio || naturalAspectRatio
+    : undefined;
 
   const handleToggleMute = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
@@ -547,15 +552,9 @@ const CreationShowcaseCard: React.FC<CreationShowcaseCardProps> = ({
       data-slot-id={slotId}
       data-media-state={hasLiveVisual ? 'live-cloudinary' : 'awaiting-upload'}
       data-has-background-media={hasLiveVisual ? 'true' : 'false'}
-      style={
-        hasLiveVisual && isVideo && frame.cssAspectRatio
-          ? { aspectRatio: frame.cssAspectRatio }
-          : resolvedImageRatio
-            ? { aspectRatio: resolvedImageRatio }
-            : undefined
-      }
+      style={resolvedCardRatio ? { aspectRatio: resolvedCardRatio } : undefined}
       className={`group relative overflow-hidden rounded-2xl ${
-        hasLiveVisual && (!isVideo || frame.cssAspectRatio)
+        hasLiveVisual && resolvedCardRatio
           ? ''
           : 'aspect-[16/10] sm:aspect-[16/9]'
       } flex flex-col justify-between select-none transition-transform duration-300 ${
@@ -580,6 +579,7 @@ const CreationShowcaseCard: React.FC<CreationShowcaseCardProps> = ({
             rootMargin="40px 20px 40px 20px"
             className="absolute inset-0 h-full w-full"
             mediaClassName={`h-full w-full ${presentation.fitClass} ${presentation.focalClass}`}
+            onNaturalRatio={(css) => setNaturalAspectRatio(css)}
             onError={() => setMediaLoadError(true)}
           />
         ) : (
@@ -606,7 +606,7 @@ const CreationShowcaseCard: React.FC<CreationShowcaseCardProps> = ({
               objectPosition: effectiveFocal,
             }}
             className={
-              resolvedImageRatio ? 'absolute inset-0 h-full w-full' : 'block w-full h-auto'
+              resolvedCardRatio ? 'absolute inset-0 h-full w-full' : 'block w-full h-auto'
             }
           />
         )
@@ -846,8 +846,6 @@ const TelegramDeviceFrame: React.FC<TelegramDeviceFrameProps> = ({
                 srcSet={responsiveImage?.srcSet}
                 sizes={responsiveImage?.sizes}
                 alt={presentation.altText}
-                width={360}
-                height={600}
                 referrerPolicy="no-referrer"
                 loading="lazy"
                 decoding="async"

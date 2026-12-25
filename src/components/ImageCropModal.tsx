@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Crop, Loader2, RotateCcw, X } from 'lucide-react';
 import {
   CloudinaryCropRect,
@@ -418,12 +419,12 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     }
   };
 
-  return (
+  const modalNode = (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={`Crop image for ${title}`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 sm:p-6 backdrop-blur-sm"
+      className="fixed inset-0 z-[170] flex items-center justify-center bg-black/85 p-3 sm:p-6 backdrop-blur-sm"
       onClick={() => {
         if (!saving) onClose();
       }}
@@ -686,4 +687,9 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalNode, document.body);
+  }
+  return modalNode;
 };

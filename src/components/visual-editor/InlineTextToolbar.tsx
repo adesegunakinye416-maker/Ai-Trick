@@ -6,9 +6,11 @@ import {
   AlignRight,
   Bold,
   Check,
+  Eraser,
   Highlighter,
   ImagePlus,
   Italic,
+  Maximize2,
   MoveVertical,
   Palette,
   Plus,
@@ -19,6 +21,7 @@ import {
   Underline,
   Undo2,
 } from 'lucide-react';
+import { useOptionalVisualEditor } from '../../context/VisualEditorContext';
 import type { BlockSpaceAfter } from '../../utils/pageBuilder';
 import {
   HIGHLIGHT_COLOR_SWATCHES,
@@ -64,6 +67,8 @@ export interface InlineTextToolbarProps {
   onAddMedia?: () => void;
   onChangeSpaceAfter?: (spaceAfter: BlockSpaceAfter) => void;
   onAddSpaceBlock?: () => void;
+  onClearFormatting?: () => void;
+  onOpenStudio?: () => void;
   onDelete?: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -93,11 +98,14 @@ export const InlineTextToolbar: React.FC<InlineTextToolbarProps> = ({
   onAddMedia,
   onChangeSpaceAfter,
   onAddSpaceBlock,
+  onClearFormatting,
+  onOpenStudio,
   onDelete,
   onUndo,
   onRedo,
   onDone,
 }) => {
+  const ve = useOptionalVisualEditor();
   const [openMenu, setOpenMenu] = useState<'color' | 'highlight' | 'size' | 'space' | null>(null);
   const [selectionHint, setSelectionHint] = useState<string | null>(null);
 
@@ -194,25 +202,47 @@ export const InlineTextToolbar: React.FC<InlineTextToolbarProps> = ({
         fontStyle: 'normal',
         fontWeight: 400,
       }}
-      className="fixed bottom-3 left-1/2 -translate-x-1/2 z-[80] flex w-[min(96vw,880px)] max-h-[60vh] overflow-y-auto flex-col gap-1.5 rounded-xl border border-[#C8F542]/45 bg-[#101323]/98 p-2.5 font-sans font-normal not-italic tracking-normal normal-case leading-normal text-left text-[#F5F6F8] shadow-2xl backdrop-blur-md"
+      className="fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[80] flex w-[min(97vw,920px)] flex-col gap-1.5 rounded-xl border border-[#C8F542]/45 bg-[#101323]/98 px-2 py-1.5 font-sans font-normal not-italic tracking-normal normal-case leading-normal text-left text-[#F5F6F8] shadow-2xl backdrop-blur-md"
     >
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar">
         {label && (
-          <span className="hidden sm:inline-block mr-0.5 max-w-[130px] truncate rounded bg-white/10 px-2 py-0.5 text-[10px] font-mono-num uppercase tracking-wider text-[#C8F542]">
+          <span className="hidden lg:inline-block mr-0.5 max-w-[120px] shrink-0 truncate rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-mono-num uppercase tracking-wider text-[#C8F542]">
             {label}
+          </span>
+        )}
+
+        {/* Quiet Auto-Publish Status */}
+        {ve && (
+          <span
+            data-testid="toolbar-autopublish-status"
+            className={`shrink-0 text-[10px] font-medium whitespace-nowrap mr-0.5 ${
+              ve.autoPublishState === 'error'
+                ? 'text-red-300'
+                : ve.autoPublishState === 'saving' || ve.isPublishing || ve.hasUnsavedChanges
+                  ? 'text-amber-200'
+                  : 'text-[#C8F542]/90'
+            }`}
+          >
+            {ve.autoPublishState === 'error'
+              ? 'Retry'
+              : ve.autoPublishState === 'saving' || ve.isPublishing
+                ? 'Publishing…'
+                : ve.hasUnsavedChanges
+                  ? 'Saving…'
+                  : 'Live'}
           </span>
         )}
 
         {/* Selection Scope Indicator */}
         <span
           data-testid="toolbar-selection-scope"
-          className={`rounded-md px-2 py-0.5 text-[10px] font-mono-num font-semibold whitespace-nowrap ${
+          className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-mono-num font-semibold whitespace-nowrap ${
             hasSelection
               ? 'bg-[#C8F542] text-[#101323]'
               : 'bg-white/10 text-[#9BA3B8]'
           }`}
         >
-          {hasSelection ? `Selected: ${selectedCharCount} chars` : 'Whole block'}
+          {hasSelection ? `${selectedCharCount}ch` : 'Block'}
         </span>
 
         {/* Bold / Italic / Underline */}
@@ -474,6 +504,36 @@ export const InlineTextToolbar: React.FC<InlineTextToolbarProps> = ({
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Para</span>
+          </button>
+        )}
+
+        {onClearFormatting && (
+          <button
+            type="button"
+            title="Clear messy formatting (keeps text and images)"
+            aria-label="Clear formatting"
+            data-testid="toolbar-clear-format-btn"
+            onMouseDown={keepSelection}
+            onClick={onClearFormatting}
+            className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[#9BA3B8] hover:bg-white/10 hover:text-[#F5F6F8] cursor-pointer whitespace-nowrap"
+          >
+            <Eraser className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Clear</span>
+          </button>
+        )}
+
+        {onOpenStudio && (
+          <button
+            type="button"
+            title="Open spacious Write-Up Studio with live side-by-side preview"
+            aria-label="Open Write-Up Studio"
+            data-testid="toolbar-open-studio-btn"
+            onMouseDown={keepSelection}
+            onClick={onOpenStudio}
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/20 bg-[#161A2E] px-2.5 text-xs font-semibold text-[#F5F6F8] hover:border-[#C8F542] hover:text-[#C8F542] cursor-pointer whitespace-nowrap"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+            <span>Studio</span>
           </button>
         )}
 

@@ -165,8 +165,8 @@ const StandaloneSlotMedia: React.FC<StandaloneSlotMediaProps> = ({
     () =>
       hasLiveMedia && assignment
         ? buildMediaCandidateUrls(assignment, {
-            primaryWidth: isVideo ? 1080 : 1400,
-            fallbackWidths: isVideo ? [720, 640] : [960, 640],
+            primaryWidth: isVideo ? 960 : 960,
+            fallbackWidths: isVideo ? [720, 640] : [720, 480],
             quality: isVideo ? 'auto:eco' : 'auto',
             resourceType: isVideo ? 'video' : 'image',
           })
@@ -260,8 +260,8 @@ const StandaloneSlotMedia: React.FC<StandaloneSlotMediaProps> = ({
   const responsive =
     !isVideo && candidateIdx === 0 && assignment?.secureUrl
       ? getCloudinaryResponsiveImageAttrs(assignment.secureUrl, {
-          widths: [480, 768, 1200],
-          sizes: '(max-width: 768px) 94vw, 768px',
+          widths: [420, 680, 960],
+          sizes: '(max-width: 768px) 92vw, 768px',
         })
       : null;
 
@@ -463,7 +463,9 @@ const CustomSingleMediaView: React.FC<CustomSingleMediaViewProps> = ({
     url: slot!.secureUrl,
     explicitAspectRatio:
       mediaMeta?.aspectRatio ||
-      (block.aspectRatio && block.aspectRatio !== 'auto' ? block.aspectRatio : undefined),
+      (isVideo && block.aspectRatio && block.aspectRatio !== 'auto'
+        ? block.aspectRatio
+        : undefined),
     customAspect: mediaMeta?.customAspect,
     fallbackAspectRatio: isVideo ? '16:9' : 'auto',
     explicitObjectFit: mediaMeta?.objectFit || slot?.objectFit,
@@ -472,19 +474,19 @@ const CustomSingleMediaView: React.FC<CustomSingleMediaViewProps> = ({
 
   const optimizedUrl =
     getOptimizedCloudinaryUrl(slot!.secureUrl, {
-      width: isVideo ? 1080 : 1400,
+      width: isVideo ? 960 : 960,
       quality: isVideo ? 'auto:eco' : 'auto',
     }) || slot!.secureUrl;
   const posterUrl =
     mediaMeta?.posterUrl ||
     slot?.posterUrl ||
-    (isVideo ? getCloudinaryVideoPosterUrl(slot!.secureUrl, { width: 720 }) : '');
+    (isVideo ? getCloudinaryVideoPosterUrl(slot!.secureUrl, { width: 640 }) : '');
 
   const responsive =
     !isVideo && slot?.secureUrl
       ? getCloudinaryResponsiveImageAttrs(slot.secureUrl, {
-          widths: [480, 768, 1200],
-          sizes: '(max-width: 768px) 94vw, 768px',
+          widths: [420, 680, 960],
+          sizes: '(max-width: 768px) 92vw, 768px',
         })
       : null;
 
@@ -721,7 +723,7 @@ export const ProblemSectionEditorial: React.FC<ProblemSectionEditorialProps> = (
         blockId: created.id,
         side: 'single',
         title: 'Section 3 Image or Video',
-        defaultAspect: '16:9',
+        defaultAspect: 'auto',
         expectedType: 'any',
       });
     }

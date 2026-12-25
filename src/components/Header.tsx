@@ -35,7 +35,13 @@ export const Header: React.FC<HeaderProps> = React.memo(({
 }) => {
   const ve = useOptionalVisualEditor();
   const isActivelyEditing = Boolean(ve?.isActivelyEditing);
+  const isWritingFocused = Boolean(ve?.isWritingFocused);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  if (isWritingFocused) {
+    return null;
+  }
+
   const formattedPrice =
     formattedActivePrice || formatNairaPrice(MEMBERSHIP_PRICE_NAIRA);
   const ctaLabel = copy.ctaTemplate.replace(/\{PRICE\}/g, formattedPrice);

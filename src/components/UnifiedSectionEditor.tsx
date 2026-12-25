@@ -128,11 +128,13 @@ export interface UnifiedSectionEditorProps {
       | 'proof-feedback'
       | 'proof-creation'
       | 'proof-screenshot'
+      | 'solution-extra'
   ) => SectionSlotDefinition | void;
   onAddBeforeAfterCard?: () => SectionSlotDefinition | void;
   onDeleteBeforeAfterCard?: (card: BeforeAfterSingleCard) => void;
   onAddProofCard?: (phase: ProofPhase) => SectionSlotDefinition | void;
   onDeleteProofCard?: (card: ProofGalleryCard) => void;
+  onDeleteSolutionExtraSlot?: (slotId: string) => void;
   onUploadBatchToGroup?: (
     group:
       | 'owner-highlight'
@@ -833,6 +835,7 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
   onDeleteBeforeAfterCard,
   onAddProofCard,
   onDeleteProofCard,
+  onDeleteSolutionExtraSlot,
   onUploadBatchToGroup,
   onJumpToOffers,
   section2SalesLetter = null,
@@ -853,7 +856,7 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
     'sales-letter' | 'all' | 'experiences' | 'creations' | 'telegram' | 'headings'
   >('sales-letter');
   const [pricingTab, setPricingTab] = useState<
-    'pricing' | 'steps' | 'faq' | 'cta-footer' | 'search'
+    'pricing' | 'before-you-join' | 'steps' | 'faq' | 'cta-footer' | 'search'
   >('pricing');
   const [copySearch, setCopySearch] = useState('');
   const [pendingScrollSlotId, setPendingScrollSlotId] = useState<string | null>(
@@ -1834,6 +1837,13 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
   if (sectionTab === 'solution-section') {
     const beforeProofCards = collectBeforeProofCards(allSlots, assignments);
     const afterProofCards = collectAfterProofCards(allSlots, assignments);
+    const extraSolutionSlots = allSlots
+      .filter((s) => s.slotId.startsWith('solution-extra-media-'))
+      .sort((a, b) => {
+        const orderA = assignments[a.slotId]?.displayOrder ?? a.defaultOrder ?? 0;
+        const orderB = assignments[b.slotId]?.displayOrder ?? b.defaultOrder ?? 0;
+        return orderA - orderB;
+      });
 
     const renderAdminProofPanel = (
       phase: ProofPhase,
@@ -2067,6 +2077,12 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
           >
             4 AI Resource Cards
           </a>
+          <a
+            href="#admin-solution-extra-media"
+            className="rounded-lg border border-[#C8F542]/40 bg-[#C8F542]/10 px-3 py-1.5 text-xs font-bold text-[#C8F542] hover:bg-[#C8F542]/20"
+          >
+            Extra Media ({extraSolutionSlots.length})
+          </a>
         </div>
 
         {/* Solution Intro */}
@@ -2196,6 +2212,163 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
               );
             })}
           </div>
+        </section>
+
+        {/* Extra Media Gallery for "Start Looking for What You Can Create." */}
+        <section
+          id="admin-solution-extra-media"
+          className="scroll-mt-24 rounded-2xl border border-[#C8F542]/30 bg-[#161A2E] p-5 sm:p-6 space-y-5"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F5F6F8]/10 pb-4">
+            <div>
+              <p className="text-xs font-mono-num text-[#C8F542]">
+                Start Looking for What You Can Create · Extra Media ({extraSolutionSlots.length}{' '}
+                {extraSolutionSlots.length === 1 ? 'Item' : 'Items'})
+              </p>
+              <h2 className="mt-1 text-lg font-bold text-[#F5F6F8]">
+                Additional Showcase Media
+              </h2>
+              <p className="text-xs text-[#9BA3B8] mt-1">
+                Add as many extra images or videos as you want. Each card automatically matches the uploaded image’s natural width and height.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const created = onAddDynamicSlot('solution-extra');
+                if (created) {
+                  setPendingScrollSlotId(created.slotId);
+                }
+              }}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#C8F542] px-4 py-2.5 text-xs sm:text-sm font-extrabold text-[#101323] hover:bg-[#d4f862] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Add Media</span>
+            </button>
+          </div>
+
+          {extraSolutionSlots.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[#F5F6F8]/20 bg-[#101323]/60 px-4 py-8 text-center">
+              <p className="text-sm font-semibold text-[#F5F6F8]">
+                No extra media added yet
+              </p>
+              <p className="mt-1 text-xs text-[#9BA3B8]">
+                Click &ldquo;Add Media&rdquo; to upload additional images or videos to the &ldquo;Start Looking for What You Can Create.&rdquo; section.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {extraSolutionSlots.map((slotDef, idx) => {
+                const rec = assignments[slotDef.slotId];
+                const defaultTitle = rec?.assetTitle || '';
+                const defaultCaption = rec?.altText === slotDef.slotLabel ? '' : rec?.altText || '';
+                return (
+                  <article
+                    key={slotDef.slotId}
+                    data-unified-card={slotDef.slotId}
+                    className="rounded-xl border border-[#F5F6F8]/12 bg-[#101323]/75 p-4 sm:p-5 space-y-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F5F6F8]/10 pb-2.5">
+                      <div>
+                        <span className="text-xs font-mono-num font-bold text-[#C8F542]">
+                          Extra Media {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <p className="text-[11px] text-[#9BA3B8]">
+                          Card automatically fits the uploaded image’s natural ratio.
+                        </p>
+                      </div>
+                      {onDeleteSolutionExtraSlot && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteSolutionExtraSlot(slotDef.slotId)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-300 hover:bg-red-500/20 cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Remove</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+                      <div className="xl:col-span-6">
+                        <SlotMediaPanel
+                          slotDef={slotDef}
+                          assignment={rec}
+                          aspectHint="auto"
+                          cardTitleForCrop={`Extra Media ${idx + 1}`}
+                          onUploadFile={onUploadFileToSlot}
+                          onOpenLibrary={onOpenAssetPicker}
+                          onOpenCrop={onOpenCropModal}
+                          onOpenPreview={onOpenPreview}
+                          onToggleVisible={onToggleSlotVisible}
+                          onUpdatePresentation={onUpdateSlotPresentation}
+                          onClearSlot={onClearSlot}
+                        />
+                      </div>
+                      <div className="xl:col-span-6 space-y-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-[#F5F6F8] mb-1">
+                            Title (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            key={`${slotDef.slotId}-title-${defaultTitle}`}
+                            defaultValue={defaultTitle}
+                            placeholder="Optional heading shown below this media"
+                            onBlur={(e) => {
+                              const nextVal = e.target.value.trim();
+                              if (nextVal !== defaultTitle) {
+                                void onUpdateSlotPresentation(slotDef, {
+                                  assetTitle: nextVal,
+                                });
+                              }
+                            }}
+                            className="w-full rounded-lg border border-[#F5F6F8]/15 bg-[#161A2E] px-3 py-2 text-sm text-[#F5F6F8] placeholder:text-[#9BA3B8]/60 focus:border-[#C8F542] focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-[#F5F6F8] mb-1">
+                            Caption (Optional)
+                          </label>
+                          <textarea
+                            rows={2}
+                            key={`${slotDef.slotId}-caption-${defaultCaption}`}
+                            defaultValue={defaultCaption}
+                            placeholder="Optional description shown below this media"
+                            onBlur={(e) => {
+                              const nextVal = e.target.value.trim();
+                              if (nextVal !== defaultCaption) {
+                                void onUpdateSlotPresentation(slotDef, {
+                                  altText: nextVal || slotDef.slotLabel,
+                                });
+                              }
+                            }}
+                            className="w-full rounded-lg border border-[#F5F6F8]/15 bg-[#161A2E] px-3 py-2 text-sm text-[#F5F6F8] placeholder:text-[#9BA3B8]/60 focus:border-[#C8F542] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const created = onAddDynamicSlot('solution-extra');
+                    if (created) {
+                      setPendingScrollSlotId(created.slotId);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#C8F542] px-4 py-2.5 text-xs sm:text-sm font-extrabold text-[#101323] hover:bg-[#d4f862] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Add More Media</span>
+                </button>
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Weekly Discovery + Closing CTA */}
@@ -2965,7 +3138,15 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
   const pricingSubFields = (() => {
     if (pricingTab === 'pricing') {
       return LANDING_COPY_FIELDS.filter(
-        (f) => f.sectionId === 'pricing' && !f.key.startsWith('pricing_step_')
+        (f) =>
+          f.sectionId === 'pricing' &&
+          !f.key.startsWith('pricing_step_') &&
+          !f.key.startsWith('before_you_join_')
+      );
+    }
+    if (pricingTab === 'before-you-join') {
+      return LANDING_COPY_FIELDS.filter((f) =>
+        f.key.startsWith('before_you_join_')
       );
     }
     if (pricingTab === 'steps') {
@@ -3020,6 +3201,7 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
           {(
             [
               { id: 'pricing', label: 'Pricing & Benefits' },
+              { id: 'before-you-join', label: 'Before You Join' },
               { id: 'steps', label: 'How To Join Steps' },
               { id: 'faq', label: 'FAQ Questions' },
               { id: 'cta-footer', label: 'Final CTA & Footer' },

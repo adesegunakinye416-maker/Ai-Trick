@@ -10,8 +10,15 @@ import {
   extractSelectionInlineSizePx,
   splitParagraphAtOffset,
 } from '../../utils/visualEditor';
+import { createSafeInlineMediaKey } from '../../utils/richDocEditor';
 import { InlineTextToolbar } from './InlineTextToolbar';
 import { RichTextRenderer, buildTextStyleProps } from './RichTextRenderer';
+import {
+  VisualSelectionStats,
+  VisualWriteUpEditor,
+  VisualWriteUpEditorHandle,
+} from './VisualWriteUpEditor';
+import { WriteUpStudioModal } from './WriteUpStudioModal';
 
 export interface EditableRichTextProps {
   /** Key in LANDING_COPY_FIELDS / overrides. If omitted, provide value + onChange directly. */
@@ -87,14 +94,22 @@ export const EditableRichText: React.FC<EditableRichTextProps> = ({
   });
   const [computedFontPx, setComputedFontPx] = useState<number>(18);
   const [detectedSectionId, setDetectedSectionId] = useState<string>('');
+  const [isStudioOpen, setIsStudioOpen] = useState(false);
+  const [visualStats, setVisualStats] = useState<VisualSelectionStats>({
+    selectedCharCount: 0,
+    selectedInlineFontSizePx: null,
+    selectedInlineHighlightHex: '',
+  });
 
   const wrapperRef = useRef<HTMLElement | null>(null);
+  const visualEditorRef = useRef<VisualWriteUpEditorHandle | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const selectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
   const preEditSnapshotRef = useRef<VisualEditorDraftSnapshot | null>(null);
   const hasTypedSinceFocusRef = useRef(false);
   const prevValueRef = useRef(value);
+  const useVisualEditor = multiline && !insideInteractive;
 
   useEffect(() => {
     if (!isSelected) {
@@ -116,22 +131,26 @@ export const EditableRichText: React.FC<EditableRichTextProps> = ({
     }
   }, [value, isSelected, localVal]);
 
-  // Auto-resize multiline textarea height cleanly while preserving intentional newlines
+  // Auto-resize single-line / textarea fallback height cleanly
   useEffect(() => {
-    if (!isSelected || !multiline) return;
+    if (!isSelected || !multiline || useVisualEditor) return;
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${Math.max(el.scrollHeight, 32)}px`;
-  }, [isSelected, localVal, multiline, styleProps.style?.fontSize]);
+  }, [isSelected, localVal, multiline, useVisualEditor, styleProps.style?.fontSize]);
 
   useEffect(() => {
-    if (!isSelected) return;
+    if (!isSelected || isStudioOpen) return;
+    if (useVisualEditor) {
+      visualEditorRef.current?.focus();
+      return;
+    }
     const target = multiline ? textareaRef.current : inputRef.current;
     if (target && document.activeElement !== target) {
       target.focus();
     }
-  }, [isSelected, multiline]);
+  }, [isSelected, multiline, useVisualEditor, isStudioOpen]);
 
   const syncSelectionFromElement = () => {
     const el = multiline ? textareaRef.current : inputRef.current;
@@ -241,6 +260,22 @@ export const EditableRichText: React.FC<EditableRichTextProps> = ({
     kind: InlineTokenKind,
     optionArg?: string | number
   ): boolean => {
+    if (useVisualEditor) {
+      const liveStats = visualEditorRef.current?.getSelectionStats();
+      const hasSel = (liveStats?.selectedCharCount ?? visualStats.selectedCharCount) > 0;
+      if (
+        !hasSel &&
+        (kind === 'bold' || kind === 'italic' || kind === 'underline')
+      ) {
+        ve.updateTextStyle(effectiveStyleKey, {
+          [kind]: !textStyle?.[kind],
+        });
+        return true;
+      }
+      if (!hasSel) return false;
+      return Boolean(visualEditorRef.current?.applyFormat(kind, optionArg));
+    }
+
     const [start, end] = getSelectionOffsets();
     const hasSelection = end > start;
 
@@ -282,10 +317,32 @@ export const EditableRichText: React.FC<EditableRichTextProps> = ({
 
   const handleSplit = () => {
     if (!onSplitParagraph) return;
+    if (useVisualEditor) {
+      const splitRes = visualEditorRef.current?.splitAtCursor();
+      if (splitRes) {
+        onSplitParagraph(splitRes[0], splitRes[1]);
+        ve.setSelectedTextId(null);
+        return;
+      }
+    }
     const [start] = getSelectionOffsets();
     const [first, second] = splitParagraphAtOffset(localVal, start);
     onSplitParagraph(first, second);
     ve.setSelectedTextId(null);
+  };
+
+  const handleClearFormatting = () => {
+    if (useVisualEditor && visualEditorRef.current) {
+      visualEditorRef.current.clearAllFormatting();
+    }
+    ve.updateTextStyle(effectiveStyleKey, {
+      bold: undefined,
+      italic: undefined,
+      underline: undefined,
+      color: undefined,
+      fontSize: undefined,
+      fontSizePx: undefined,
+    });
   };
 
   const handleDelete = () => {
@@ -298,20 +355,15 @@ export const EditableRichText: React.FC<EditableRichTextProps> = ({
     }
   };
 
-  const selectedCharCount = Math.max(
-    0,
-    selectionRange.end - selectionRange.start
-  );
-  const selectedInlineFontSizePx = extractSelectionInlineSizePx(
-    localVal,
-    selectionRange.start,
-    selectionRange.end
-  );
-  const selectedInlineHighlightHex = extractSelectionInlineHighlight(
-    localVal,
-    selectionRange.start,
-    selectionRange.end
-  );
+  const selectedCharCount = useVisualEditor
+    ? visualStats.selectedCharCount
+    : Math.max(0, selectionRange.end - selectionRange.start);
+  const selectedInlineFontSizePx = useVisualEditor
+    ? visualStats.selectedInlineFontSizePx
+    : extractSelectionInlineSizePx(localVal, selectionRange.start, selectionRange.end);
+  const selectedInlineHighlightHex = useVisualEditor
+    ? visualStats.selectedInlineHighlightHex
+    : extractSelectionInlineHighlight(localVal, selectionRange.start, selectionRange.end);
 
   const effectiveSectionId = mediaAnchorSectionId || detectedSectionId;
   const resolvedAddMediaHandler = onAddMedia
@@ -325,11 +377,34 @@ export const EditableRichText: React.FC<EditableRichTextProps> = ({
       }
     : !insideInteractive
       ? () => {
-          const [cursorStart] = getSelectionOffsets();
           if (hasTypedSinceFocusRef.current && preEditSnapshotRef.current) {
             ve.commitSnapshotToHistory(preEditSnapshotRef.current);
             hasTypedSinceFocusRef.current = false;
           }
+          if (useVisualEditor && visualEditorRef.current) {
+            const mediaKey = createSafeInlineMediaKey();
+            ve.updateMediaSettings(mediaKey, {
+              aspectRatio: 'auto',
+              objectFit: 'contain',
+              maxWidth: 'full',
+              autoPlay: true,
+              muted: true,
+              loop: true,
+              controls: true,
+              inlineTitle: label ? `Media in ${label}` : 'Write-Up Image or Video',
+            });
+            visualEditorRef.current.insertMediaCardAtCursor(mediaKey);
+            ve.refreshMediaLibrary();
+            ve.openMediaInspector({
+              kind: 'inline-text-media',
+              mediaKey,
+              title: label ? `Media in ${label}` : 'Write-Up Image or Video',
+              defaultAspect: 'auto',
+              expectedType: 'any',
+            });
+            return;
+          }
+          const [cursorStart] = getSelectionOffsets();
           ve.insertBuiltInInlineMediaAtCursor({
             currentText: localVal,
             cursorOffset: cursorStart,
@@ -456,42 +531,42 @@ export const EditableRichText: React.FC<EditableRichTextProps> = ({
       <ContainerTag
         data-editable-id={effectiveStyleKey}
         onClick={(e) => e.stopPropagation()}
-        className={`relative ${isInlineDisplay ? 'inline-block min-w-[140px]' : 'block w-full'} rounded-lg ring-2 ring-[#C8F542] bg-[#101323]/15 p-1 -m-1`}
+        className={`relative ${isInlineDisplay ? 'inline-block min-w-[140px]' : 'block w-full'} rounded-lg ring-2 ring-[#C8F542] bg-[#101323]/12 p-1.5 -m-1.5`}
       >
         {multiline ? (
-          <textarea
-            ref={textareaRef}
-            data-testid={`inline-editor-${effectiveStyleKey}`}
-            rows={1}
+          <VisualWriteUpEditor
+            ref={visualEditorRef}
+            testId={`inline-editor-${effectiveStyleKey}`}
             value={localVal}
-            onSelect={syncSelectionFromElement}
-            onKeyUp={syncSelectionFromElement}
-            onMouseUp={syncSelectionFromElement}
-            onTouchEnd={syncSelectionFromElement}
-            onChange={(e) => {
-              const next = e.target.value;
+            mediaSettings={ve.activeMediaSettings}
+            accentClassName={accentClassName}
+            placeholder={label ? `Write ${label.toLowerCase()}...` : 'Start writing here...'}
+            minHeightPx={42}
+            className={combinedClassName}
+            style={styleProps.style}
+            onSelectionStatsChange={setVisualStats}
+            onChange={(next) => {
               setLocalVal(next);
-              syncSelectionFromElement();
               const shouldPushUndo = !hasTypedSinceFocusRef.current;
               if (shouldPushUndo) {
                 hasTypedSinceFocusRef.current = true;
                 preEditSnapshotRef.current = null;
               }
               if (onChange) onChange(next, shouldPushUndo);
-              else if (fieldKey)
-                ve.updateCopyField(fieldKey, next, shouldPushUndo);
+              else if (fieldKey) ve.updateCopyField(fieldKey, next, shouldPushUndo);
             }}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.preventDefault();
-                handleDone();
-              } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                handleDone();
-              }
+            onEditMedia={(mediaKey) => {
+              const meta = ve.activeMediaSettings[mediaKey];
+              ve.openMediaInspector({
+                kind: 'inline-text-media',
+                mediaKey,
+                title: meta?.inlineTitle || 'Write-Up Image or Video',
+                defaultAspect: 'auto',
+                expectedType: 'any',
+              });
             }}
-            style={styleProps.style}
-            className={`${combinedClassName} w-full resize-none overflow-hidden bg-transparent focus:outline-none`}
+            onRemoveMedia={(mediaKey) => ve.removeInlineMedia(mediaKey)}
+            onRequestDone={handleDone}
           />
         ) : (
           <input
@@ -527,39 +602,63 @@ export const EditableRichText: React.FC<EditableRichTextProps> = ({
           />
         )}
 
-        <InlineTextToolbar
-          label={label}
-          textStyle={textStyle}
-          selectedCharCount={selectedCharCount}
-          selectedInlineFontSizePx={selectedInlineFontSizePx}
-          selectedInlineHighlightHex={selectedInlineHighlightHex}
-          currentComputedFontSizePx={computedFontPx}
-          allowFontSize={allowFontSize}
-          supportsSplit={supportsSplit && Boolean(onSplitParagraph)}
-          canAddParagraph={Boolean(onAddParagraphAfter)}
-          canAddMedia={Boolean(resolvedAddMediaHandler)}
-          spaceAfter={spaceAfter}
-          canAddSpaceBlock={Boolean(resolvedAddSpaceBlockHandler)}
-          canDelete={true}
-          canUndo={ve.canUndo}
-          canRedo={ve.canRedo}
-          onFormatToken={handleFormatToken}
-          onUpdateStyle={(patch) =>
-            ve.updateTextStyle(effectiveStyleKey, patch)
-          }
-          onSplitParagraph={handleSplit}
-          onAddParagraphAfter={() => {
-            handleDone();
-            if (onAddParagraphAfter) onAddParagraphAfter();
-          }}
-          onAddMedia={resolvedAddMediaHandler}
-          onChangeSpaceAfter={onChangeSpaceAfter}
-          onAddSpaceBlock={resolvedAddSpaceBlockHandler}
-          onDelete={handleDelete}
-          onUndo={ve.undo}
-          onRedo={ve.redo}
-          onDone={handleDone}
-        />
+        {!isStudioOpen && (
+          <InlineTextToolbar
+            label={label}
+            textStyle={textStyle}
+            selectedCharCount={selectedCharCount}
+            selectedInlineFontSizePx={selectedInlineFontSizePx}
+            selectedInlineHighlightHex={selectedInlineHighlightHex}
+            currentComputedFontSizePx={computedFontPx}
+            allowFontSize={allowFontSize}
+            supportsSplit={supportsSplit && Boolean(onSplitParagraph)}
+            canAddParagraph={Boolean(onAddParagraphAfter)}
+            canAddMedia={Boolean(resolvedAddMediaHandler)}
+            spaceAfter={spaceAfter}
+            canAddSpaceBlock={Boolean(resolvedAddSpaceBlockHandler)}
+            canDelete={true}
+            canUndo={ve.canUndo}
+            canRedo={ve.canRedo}
+            onFormatToken={handleFormatToken}
+            onUpdateStyle={(patch) =>
+              ve.updateTextStyle(effectiveStyleKey, patch)
+            }
+            onSplitParagraph={handleSplit}
+            onAddParagraphAfter={() => {
+              handleDone();
+              if (onAddParagraphAfter) onAddParagraphAfter();
+            }}
+            onAddMedia={resolvedAddMediaHandler}
+            onChangeSpaceAfter={onChangeSpaceAfter}
+            onAddSpaceBlock={resolvedAddSpaceBlockHandler}
+            onClearFormatting={useVisualEditor ? handleClearFormatting : undefined}
+            onOpenStudio={useVisualEditor ? () => setIsStudioOpen(true) : undefined}
+            onDelete={handleDelete}
+            onUndo={ve.undo}
+            onRedo={ve.redo}
+            onDone={handleDone}
+          />
+        )}
+
+        {isStudioOpen && (
+          <WriteUpStudioModal
+            isOpen={isStudioOpen}
+            label={label || 'Write-Up Studio'}
+            value={localVal}
+            textStyle={textStyle}
+            accentClassName={accentClassName}
+            onChange={(next) => {
+              setLocalVal(next);
+              if (onChange) onChange(next, false);
+              else if (fieldKey) ve.updateCopyField(fieldKey, next, false);
+            }}
+            onUpdateStyle={(patch) => ve.updateTextStyle(effectiveStyleKey, patch)}
+            onClose={() => {
+              setIsStudioOpen(false);
+              handleDone();
+            }}
+          />
+        )}
       </ContainerTag>
     );
   }

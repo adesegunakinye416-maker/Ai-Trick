@@ -152,7 +152,8 @@ const BlockMediaFrame: React.FC<BlockMediaFrameProps> = ({
   const frame = resolveCroppedMediaFrame({
     url: hasLive ? slot?.secureUrl : undefined,
     explicitAspectRatio:
-      mediaMeta?.aspectRatio || (aspectRatio !== 'auto' ? aspectRatio : undefined),
+      mediaMeta?.aspectRatio ||
+      (isVideo && aspectRatio !== 'auto' ? aspectRatio : undefined),
     customAspect: mediaMeta?.customAspect,
     fallbackAspectRatio: isVideo ? '16:9' : 'auto',
     explicitObjectFit: mediaMeta?.objectFit || slot?.objectFit,

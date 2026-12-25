@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Image as ImageIcon, Pencil, Trash2 } from 'lucide-react';
 import { useOptionalVisualEditor } from '../../context/VisualEditorContext';
 import {
+  getCloudinaryResponsiveImageAttrs,
   getCloudinaryVideoPosterUrl,
   getOptimizedCloudinaryUrl,
   resolveCroppedMediaFrame,
@@ -12,10 +13,15 @@ import {
   getFocalPositionStyle,
   getReadableHighlightTextColor,
   getTextStyleSizeClass,
+  isInlineMediaRenderable,
   parseRichInlineTokens,
+  resolveRichTextSegmentText,
 } from '../../utils/visualEditor';
 
-const InlineMediaEmbed: React.FC<{ mediaKey: string }> = ({ mediaKey }) => {
+const InlineMediaEmbed: React.FC<{
+  mediaKey: string;
+  onFailureChange?: (mediaKey: string, failed: boolean) => void;
+}> = ({ mediaKey, onFailureChange }) => {
   const ve = useOptionalVisualEditor();
   const mediaMeta = ve?.activeMediaSettings[mediaKey];
   const isEditing = Boolean(ve?.isActivelyEditing);
@@ -25,13 +31,26 @@ const InlineMediaEmbed: React.FC<{ mediaKey: string }> = ({ mediaKey }) => {
   const isVideo = mediaMeta?.inlineResourceType === 'video';
   const optimizedUrl = rawUrl
     ? getOptimizedCloudinaryUrl(rawUrl, {
-        width: isVideo ? 1600 : 1800,
+        width: isVideo ? 960 : 960,
       }) || rawUrl
     : '';
+  const responsiveImage =
+    !isVideo && rawUrl
+      ? getCloudinaryResponsiveImageAttrs(rawUrl, {
+          widths: [420, 680, 960],
+          sizes: '(max-width: 768px) 92vw, 768px',
+        })
+      : null;
 
   useEffect(() => {
     setFailed(false);
-  }, [optimizedUrl]);
+    onFailureChange?.(mediaKey, false);
+  }, [optimizedUrl, mediaKey, onFailureChange]);
+
+  const markFailed = () => {
+    setFailed(true);
+    onFailureChange?.(mediaKey, true);
+  };
 
   if (!isEditing && (!rawUrl || mediaMeta?.hidden || failed)) {
     return null;
@@ -128,7 +147,7 @@ const InlineMediaEmbed: React.FC<{ mediaKey: string }> = ({ mediaKey }) => {
     >
       <span
         style={frame.cssAspectRatio ? { aspectRatio: frame.cssAspectRatio } : undefined}
-        className={`relative block overflow-hidden rounded-xl border border-white/15 shadow-md ${
+        className={`relative block overflow-hidden rounded-xl border border-current/15 shadow-md ${
           !isVideo && !frame.cssAspectRatio ? 'bg-transparent' : 'bg-black/90'
         } ${
           isEditing ? 'ring-1 ring-[#C8F542]/70' : ''
@@ -167,7 +186,7 @@ const InlineMediaEmbed: React.FC<{ mediaKey: string }> = ({ mediaKey }) => {
             loop={mediaMeta?.loop ?? true}
             playsInline
             preload="metadata"
-            onError={() => setFailed(true)}
+            onError={markFailed}
             onClick={(e) => {
               if (isEditing) openInspector(e);
             }}
@@ -179,12 +198,14 @@ const InlineMediaEmbed: React.FC<{ mediaKey: string }> = ({ mediaKey }) => {
           />
         ) : (
           <img
-            src={optimizedUrl}
+            src={responsiveImage?.src || optimizedUrl}
+            srcSet={responsiveImage?.srcSet}
+            sizes={responsiveImage?.sizes}
             alt={mediaMeta?.inlineCaption || mediaMeta?.inlineTitle || 'Inline visual'}
             referrerPolicy="no-referrer"
             loading="lazy"
             decoding="async"
-            onError={() => setFailed(true)}
+            onError={markFailed}
             onClick={(e) => {
               if (isEditing) openInspector(e);
             }}
@@ -216,10 +237,30 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = ({
   textStyle,
   accentClassName = 'text-[#C8F542]',
 }) => {
+  const ve = useOptionalVisualEditor();
+  const isEditing = Boolean(ve?.isActivelyEditing);
+  const [failedKeys, setFailedKeys] = useState<Record<string, boolean>>({});
+
+  const handleFailureChange = React.useCallback((mediaKey: string, failed: boolean) => {
+    setFailedKeys((prev) => {
+      if (Boolean(prev[mediaKey]) === failed) return prev;
+      if (!failed) {
+        const next = { ...prev };
+        delete next[mediaKey];
+        return next;
+      }
+      return { ...prev, [mediaKey]: true };
+    });
+  }, []);
+
   const tokens = parseRichInlineTokens(text || '');
   if (tokens.length === 0) {
     return null;
   }
+
+  const isMediaVisible = (mediaKey: string) =>
+    isInlineMediaRenderable(ve?.activeMediaSettings[mediaKey], isEditing) &&
+    (isEditing || !failedKeys[mediaKey]);
 
   let hasNewlines = false;
 
@@ -229,17 +270,12 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = ({
         <InlineMediaEmbed
           key={`media-${token.mediaKey}-${idx}`}
           mediaKey={token.mediaKey}
+          onFailureChange={handleFailureChange}
         />
       );
     }
 
-    let displayText = token.text;
-    if (tokens[idx - 1]?.mediaKey) {
-      displayText = displayText.replace(/^\n/, '');
-    }
-    if (tokens[idx + 1]?.mediaKey) {
-      displayText = displayText.replace(/\n$/, '');
-    }
+    const displayText = resolveRichTextSegmentText(tokens, idx, isMediaVisible);
     if (!displayText) {
       return null;
     }

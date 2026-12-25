@@ -530,6 +530,35 @@ test('checkAssetDeletionGuard ignores cleared, invisible, or none-typed slot rec
   assert.equal(guard.assignedSlots.length, 0);
 });
 
+test('buildDynamicSlotDefinition creates solution-extra media slots and mergeCanonicalAndDynamicSlots preserves them', () => {
+  const newSlot = buildDynamicSlotDefinition('solution-extra', []);
+  assert.equal(newSlot.slotId.startsWith('solution-extra-media-1-'), true);
+  assert.equal(newSlot.sectionId, 'resource-showcase');
+  assert.equal(newSlot.subGroup, 'Extra Showcase Media');
+  assert.equal(newSlot.isDynamic, true);
 
+  const merged = mergeCanonicalAndDynamicSlots([], {
+    [newSlot.slotId]: {
+      slotId: newSlot.slotId,
+      sectionId: newSlot.sectionId,
+      sectionName: newSlot.sectionName,
+      slotLabel: newSlot.slotLabel,
+      expectedType: 'any',
+      recommendedCategory: 'AI Video Examples',
+      assignedAssetId: 'asset_extra_1',
+      publicId: 'weekly_ai_tools/extra_1',
+      secureUrl: 'https://res.cloudinary.com/demo/image/upload/v1/extra_1.jpg',
+      posterUrl: '',
+      resourceType: 'image',
+      assetTitle: 'Extra Showcase Visual',
+      visible: true,
+      displayOrder: newSlot.defaultOrder,
+      updatedByUid: 'admin_1',
+    },
+  });
 
-
+  const found = merged.find((s) => s.slotId === newSlot.slotId);
+  assert.ok(found, 'solution-extra-media slot should be merged');
+  assert.equal(found?.subGroup, 'Extra Showcase Media');
+  assert.equal(found?.isDynamic, true);
+});

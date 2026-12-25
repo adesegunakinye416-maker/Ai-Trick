@@ -681,6 +681,62 @@ export const LANDING_PAGE_MEDIA_SLOTS: SectionSlotDefinition[] = [
     aspectRatio: '4:3',
     subGroup: 'Student Creations Showcase',
   },
+  // 8. Extra Bonus — Live AI Creation & Practical Tutorial Classes
+  {
+    slotId: 'bonus-live-class-1',
+    sectionId: 'bonus-live-classes',
+    sectionName: 'Extra Bonus — Live AI Creation Classes',
+    slotLabel: 'Bonus Topic 01 — Baby Podcast Videos',
+    expectedType: 'any',
+    recommendedCategory: 'AI Video Examples',
+    defaultOrder: 1,
+    aspectRatio: '4:3',
+    subGroup: 'Live WhatsApp Tutorial Topics',
+  },
+  {
+    slotId: 'bonus-live-class-2',
+    sectionId: 'bonus-live-classes',
+    sectionName: 'Extra Bonus — Live AI Creation Classes',
+    slotLabel: 'Bonus Topic 02 — Image Animation',
+    expectedType: 'any',
+    recommendedCategory: 'Animation Examples',
+    defaultOrder: 2,
+    aspectRatio: '4:3',
+    subGroup: 'Live WhatsApp Tutorial Topics',
+  },
+  {
+    slotId: 'bonus-live-class-3',
+    sectionId: 'bonus-live-classes',
+    sectionName: 'Extra Bonus — Live AI Creation Classes',
+    slotLabel: 'Bonus Topic 03 — Short AI Dramas',
+    expectedType: 'any',
+    recommendedCategory: 'AI Video Examples',
+    defaultOrder: 3,
+    aspectRatio: '4:3',
+    subGroup: 'Live WhatsApp Tutorial Topics',
+  },
+  {
+    slotId: 'bonus-live-class-4',
+    sectionId: 'bonus-live-classes',
+    sectionName: 'Extra Bonus — Live AI Creation Classes',
+    slotLabel: 'Bonus Topic 04 — Impossible AI Videos & Imaginative Scenes',
+    expectedType: 'any',
+    recommendedCategory: 'AI Video Examples',
+    defaultOrder: 4,
+    aspectRatio: '4:3',
+    subGroup: 'Live WhatsApp Tutorial Topics',
+  },
+  {
+    slotId: 'bonus-live-class-5',
+    sectionId: 'bonus-live-classes',
+    sectionName: 'Extra Bonus — Live AI Creation Classes',
+    slotLabel: 'Bonus Topic 05 — Realistic AI Video Creation',
+    expectedType: 'any',
+    recommendedCategory: 'AI Video Examples',
+    defaultOrder: 5,
+    aspectRatio: '4:3',
+    subGroup: 'Live WhatsApp Tutorial Topics',
+  },
 ];
 
 /**
@@ -755,6 +811,9 @@ export function mergeCanonicalAndDynamicSlots(
       } else if (record.slotId.startsWith('owner-highlight-')) {
         aspectRatio = '16:9';
         subGroup = 'Owner Achievements Highlights';
+      } else if (record.slotId.startsWith('solution-extra-media-')) {
+        aspectRatio = '16:9';
+        subGroup = 'Extra Showcase Media';
       }
 
       merged.push({
@@ -792,7 +851,8 @@ export function buildDynamicSlotDefinition(
     | 'proof-feedback'
     | 'proof-creation'
     | 'proof-screenshot'
-    | 'student-creation',
+    | 'student-creation'
+    | 'solution-extra',
   existingSlots: SectionSlotDefinition[]
 ): SectionSlotDefinition {
   const uniqueSuffix = `${Date.now().toString(36).slice(-5)}${Math.random()
@@ -958,6 +1018,29 @@ export function buildDynamicSlotDefinition(
       defaultOrder: Math.max(4, maxOrder) + 1,
       aspectRatio: '4:3',
       subGroup: 'Student Creations Showcase',
+      isDynamic: true,
+    };
+  }
+
+  if (targetGroup === 'solution-extra') {
+    const groupSlots = existingSlots.filter((s) =>
+      s.slotId.startsWith('solution-extra-media-')
+    );
+    const count = groupSlots.length + 1;
+    const maxOrder = groupSlots.reduce(
+      (max, s) => Math.max(max, s.defaultOrder || 0),
+      4
+    );
+    return {
+      slotId: `solution-extra-media-${count}-${uniqueSuffix}`,
+      sectionId: 'resource-showcase',
+      sectionName: 'AI Resource Showcase',
+      slotLabel: `Extra Showcase Media ${count}`,
+      expectedType: 'any',
+      recommendedCategory: 'AI Video Examples',
+      defaultOrder: Math.max(4, maxOrder) + 1,
+      aspectRatio: '16:9',
+      subGroup: 'Extra Showcase Media',
       isDynamic: true,
     };
   }

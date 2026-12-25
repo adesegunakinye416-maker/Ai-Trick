@@ -339,8 +339,81 @@ export interface RichInlineToken {
 
 type RichInheritedMods = Omit<RichInlineToken, 'text' | 'mediaKey'>;
 
-const INLINE_TOKEN_REGEX =
-  /(\{media:([a-zA-Z0-9_-]{1,64})\}|\{bg:(#[0-9a-fA-F]{6})\}([\s\S]*?)\{\/bg\}|\{color:(#[0-9a-fA-F]{6})\}([\s\S]*?)\{\/color\}|\{size:(\d{2})\}([\s\S]*?)\{\/size\}|__[^_]+__|==[^=]+==|\*\*[^*]+\*\*|_[^_]+_)/g;
+const MEDIA_TOKEN_PREFIX_REGEX = /^\{media:([a-zA-Z0-9_-]{1,64})\}/;
+const BG_TAG_PREFIX_REGEX = /^\{bg:(#[0-9a-fA-F]{6})\}/;
+const COLOR_TAG_PREFIX_REGEX = /^\{color:(#[0-9a-fA-F]{6})\}/;
+const SIZE_TAG_PREFIX_REGEX = /^\{size:(\d{2})\}/;
+
+function matchAtomicMediaToken(
+  input: string,
+  pos: number
+): { length: number; mediaKey: string } | null {
+  if (input[pos] !== '{') return null;
+  const m = input.slice(pos, pos + 80).match(MEDIA_TOKEN_PREFIX_REGEX);
+  if (!m) return null;
+  return { length: m[0].length, mediaKey: m[1] };
+}
+
+function findClosingPairedTag(
+  input: string,
+  startPos: number,
+  openPrefixRegex: RegExp,
+  closeTag: string
+): number {
+  let depth = 1;
+  let i = startPos;
+  while (i < input.length) {
+    if (input.startsWith(closeTag, i)) {
+      depth -= 1;
+      if (depth === 0) return i;
+      i += closeTag.length;
+      continue;
+    }
+    if (input[i] === '{') {
+      const openMatch = input.slice(i, i + 24).match(openPrefixRegex);
+      if (openMatch) {
+        depth += 1;
+        i += openMatch[0].length;
+        continue;
+      }
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+function findClosingInlineDelimiter(
+  input: string,
+  startPos: number,
+  marker: '_' | '__' | '**' | '=='
+): number {
+  let i = startPos;
+  while (i < input.length) {
+    const mediaTok = matchAtomicMediaToken(input, i);
+    if (mediaTok) {
+      i += mediaTok.length;
+      continue;
+    }
+    if (marker === '_') {
+      if (input.startsWith('__', i)) {
+        const innerEnd = findClosingInlineDelimiter(input, i + 2, '__');
+        if (innerEnd !== -1) {
+          i = innerEnd + 2;
+          continue;
+        }
+        i += 2;
+        continue;
+      }
+      if (input[i] === '_' && i > startPos) {
+        return i;
+      }
+    } else if (input.startsWith(marker, i) && i > startPos) {
+      return i;
+    }
+    i += 1;
+  }
+  return -1;
+}
 
 function parseTokensRecursive(
   input: string,
@@ -348,103 +421,183 @@ function parseTokensRecursive(
   depth: number
 ): RichInlineToken[] {
   if (!input) return [];
-  if (depth >= 4) {
+  if (depth >= 6) {
     return [{ text: input, ...inherited }];
   }
 
   const out: RichInlineToken[] = [];
-  const regex = new RegExp(INLINE_TOKEN_REGEX.source, 'g');
-  let cursor = 0;
-  let match: RegExpExecArray | null;
+  let textStart = 0;
+  let i = 0;
 
-  while ((match = regex.exec(input)) !== null) {
-    if (match.index > cursor) {
-      out.push({ text: input.slice(cursor, match.index), ...inherited });
+  const flushPlain = (endIdx: number) => {
+    if (endIdx > textStart) {
+      out.push({ text: input.slice(textStart, endIdx), ...inherited });
     }
-    const whole = match[0];
+  };
 
-    if (whole.startsWith('{media:')) {
-      const mKey = match[2] || '';
-      if (mKey && SAFE_KEY_REGEX.test(mKey)) {
-        out.push({ text: '', mediaKey: mKey });
+  while (i < input.length) {
+    const ch = input[i];
+
+    if (ch === '{') {
+      const mediaTok = matchAtomicMediaToken(input, i);
+      if (mediaTok && SAFE_KEY_REGEX.test(mediaTok.mediaKey)) {
+        flushPlain(i);
+        out.push({ text: '', mediaKey: mediaTok.mediaKey });
+        i += mediaTok.length;
+        textStart = i;
+        continue;
       }
-    } else if (whole.startsWith('{bg:')) {
-      const hex = sanitizeHexColor(match[3]);
-      const inner = match[4] || '';
-      if (inner) {
+
+      const slice = input.slice(i, i + 24);
+      const bgMatch = slice.match(BG_TAG_PREFIX_REGEX);
+      if (bgMatch) {
+        const contentStart = i + bgMatch[0].length;
+        const closeIdx = findClosingPairedTag(
+          input,
+          contentStart,
+          BG_TAG_PREFIX_REGEX,
+          '{/bg}'
+        );
+        if (closeIdx !== -1) {
+          flushPlain(i);
+          const hex = sanitizeHexColor(bgMatch[1]);
+          const inner = input.slice(contentStart, closeIdx);
+          if (inner) {
+            out.push(
+              ...parseTokensRecursive(
+                inner,
+                { ...inherited, ...(hex ? { highlight: hex } : {}) },
+                depth + 1
+              )
+            );
+          }
+          i = closeIdx + '{/bg}'.length;
+          textStart = i;
+          continue;
+        }
+      }
+
+      const colorMatch = slice.match(COLOR_TAG_PREFIX_REGEX);
+      if (colorMatch) {
+        const contentStart = i + colorMatch[0].length;
+        const closeIdx = findClosingPairedTag(
+          input,
+          contentStart,
+          COLOR_TAG_PREFIX_REGEX,
+          '{/color}'
+        );
+        if (closeIdx !== -1) {
+          flushPlain(i);
+          const hex = sanitizeHexColor(colorMatch[1]);
+          const inner = input.slice(contentStart, closeIdx);
+          if (inner) {
+            out.push(
+              ...parseTokensRecursive(
+                inner,
+                { ...inherited, ...(hex ? { color: hex } : {}) },
+                depth + 1
+              )
+            );
+          }
+          i = closeIdx + '{/color}'.length;
+          textStart = i;
+          continue;
+        }
+      }
+
+      const sizeMatch = slice.match(SIZE_TAG_PREFIX_REGEX);
+      if (sizeMatch) {
+        const contentStart = i + sizeMatch[0].length;
+        const closeIdx = findClosingPairedTag(
+          input,
+          contentStart,
+          SIZE_TAG_PREFIX_REGEX,
+          '{/size}'
+        );
+        if (closeIdx !== -1) {
+          flushPlain(i);
+          const px = clampFontSizePx(Number(sizeMatch[1]));
+          const inner = input.slice(contentStart, closeIdx);
+          if (inner) {
+            out.push(
+              ...parseTokensRecursive(
+                inner,
+                { ...inherited, ...(px ? { fontSizePx: px } : {}) },
+                depth + 1
+              )
+            );
+          }
+          i = closeIdx + '{/size}'.length;
+          textStart = i;
+          continue;
+        }
+      }
+    } else if (ch === '_' && input[i + 1] === '_') {
+      const closeIdx = findClosingInlineDelimiter(input, i + 2, '__');
+      if (closeIdx !== -1) {
+        flushPlain(i);
         out.push(
           ...parseTokensRecursive(
-            inner,
-            { ...inherited, ...(hex ? { highlight: hex } : {}) },
+            input.slice(i + 2, closeIdx),
+            { ...inherited, underline: true },
             depth + 1
           )
         );
+        i = closeIdx + 2;
+        textStart = i;
+        continue;
       }
-    } else if (whole.startsWith('{color:')) {
-      const hex = sanitizeHexColor(match[5]);
-      const inner = match[6] || '';
-      if (inner) {
+    } else if (ch === '=' && input[i + 1] === '=') {
+      const closeIdx = findClosingInlineDelimiter(input, i + 2, '==');
+      if (closeIdx !== -1) {
+        flushPlain(i);
         out.push(
           ...parseTokensRecursive(
-            inner,
-            { ...inherited, ...(hex ? { color: hex } : {}) },
+            input.slice(i + 2, closeIdx),
+            { ...inherited, accent: true },
             depth + 1
           )
         );
+        i = closeIdx + 2;
+        textStart = i;
+        continue;
       }
-    } else if (whole.startsWith('{size:')) {
-      const px = clampFontSizePx(Number(match[7]));
-      const inner = match[8] || '';
-      if (inner) {
+    } else if (ch === '*' && input[i + 1] === '*') {
+      const closeIdx = findClosingInlineDelimiter(input, i + 2, '**');
+      if (closeIdx !== -1) {
+        flushPlain(i);
         out.push(
           ...parseTokensRecursive(
-            inner,
-            { ...inherited, ...(px ? { fontSizePx: px } : {}) },
+            input.slice(i + 2, closeIdx),
+            { ...inherited, bold: true },
             depth + 1
           )
         );
+        i = closeIdx + 2;
+        textStart = i;
+        continue;
       }
-    } else if (whole.startsWith('__') && whole.endsWith('__')) {
-      out.push(
-        ...parseTokensRecursive(
-          whole.slice(2, -2),
-          { ...inherited, underline: true },
-          depth + 1
-        )
-      );
-    } else if (whole.startsWith('==') && whole.endsWith('==')) {
-      out.push(
-        ...parseTokensRecursive(
-          whole.slice(2, -2),
-          { ...inherited, accent: true },
-          depth + 1
-        )
-      );
-    } else if (whole.startsWith('**') && whole.endsWith('**')) {
-      out.push(
-        ...parseTokensRecursive(
-          whole.slice(2, -2),
-          { ...inherited, bold: true },
-          depth + 1
-        )
-      );
-    } else if (whole.startsWith('_') && whole.endsWith('_')) {
-      out.push(
-        ...parseTokensRecursive(
-          whole.slice(1, -1),
-          { ...inherited, italic: true },
-          depth + 1
-        )
-      );
+    } else if (ch === '_') {
+      const closeIdx = findClosingInlineDelimiter(input, i + 1, '_');
+      if (closeIdx !== -1) {
+        flushPlain(i);
+        out.push(
+          ...parseTokensRecursive(
+            input.slice(i + 1, closeIdx),
+            { ...inherited, italic: true },
+            depth + 1
+          )
+        );
+        i = closeIdx + 1;
+        textStart = i;
+        continue;
+      }
     }
 
-    cursor = match.index + whole.length;
+    i += 1;
   }
 
-  if (cursor < input.length) {
-    out.push({ text: input.slice(cursor), ...inherited });
-  }
-
+  flushPlain(input.length);
   return out;
 }
 
@@ -683,6 +836,56 @@ export function removeInlineMediaToken(text: string, mediaKey: string): string {
       match.startsWith('\n') && match.endsWith('\n') ? '\n' : ''
     )
     .trim();
+}
+
+export function isInlineMediaRenderable(
+  mediaMeta: MediaPresentationOverride | undefined,
+  isEditing: boolean
+): boolean {
+  if (isEditing) return true;
+  return Boolean(mediaMeta?.inlineMediaUrl && !mediaMeta.hidden);
+}
+
+/**
+ * Computes the display text for a non-media rich-text token relative to adjacent
+ * {media:KEY} tokens. Strips surrounding newlines only when the adjacent media
+ * actually renders; otherwise collapses duplicated newlines so paragraph breaks
+ * are never lost when an inline media token has no published URL.
+ */
+export function resolveRichTextSegmentText(
+  tokens: RichInlineToken[],
+  idx: number,
+  isMediaVisible: (mediaKey: string) => boolean
+): string {
+  const token = tokens[idx];
+  if (!token || token.mediaKey) return '';
+  let displayText = token.text;
+
+  const prev = tokens[idx - 1];
+  if (prev?.mediaKey) {
+    if (isMediaVisible(prev.mediaKey)) {
+      displayText = displayText.replace(/^\n/, '');
+    } else {
+      const beforePrev = tokens[idx - 2];
+      if (!beforePrev || beforePrev.mediaKey || beforePrev.text.endsWith('\n')) {
+        displayText = displayText.replace(/^\n/, '');
+      }
+    }
+  }
+
+  const next = tokens[idx + 1];
+  if (next?.mediaKey) {
+    if (isMediaVisible(next.mediaKey)) {
+      displayText = displayText.replace(/\n$/, '');
+    } else {
+      const afterNext = tokens[idx + 2];
+      if (!afterNext || afterNext.mediaKey) {
+        displayText = displayText.replace(/\n$/, '');
+      }
+    }
+  }
+
+  return displayText;
 }
 
 export interface HistoryStack<T> {

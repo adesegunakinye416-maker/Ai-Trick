@@ -234,7 +234,7 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
       url: assignment?.secureUrl,
       explicitAspectRatio: mediaMeta?.aspectRatio,
       customAspect: mediaMeta?.customAspect,
-      fallbackAspectRatio: aspectRatio,
+      fallbackAspectRatio: isVideo || isHeroFallbackVisual ? aspectRatio : 'auto',
       explicitObjectFit: mediaMeta?.objectFit || assignment?.objectFit,
       fallbackObjectFit: isVideo || isHeroFallbackVisual ? 'cover' : 'contain',
     });
@@ -378,8 +378,6 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
               srcSet={responsiveImage?.srcSet}
               sizes={responsiveImage?.sizes}
               alt={presentation.altText}
-              width={1200}
-              height={675}
               referrerPolicy="no-referrer"
               loading={isHeroPriority ? 'eager' : 'lazy'}
               fetchPriority={isHeroPriority ? 'high' : 'auto'}
@@ -390,7 +388,7 @@ export const MediaContainer: React.FC<MediaContainerProps> = React.memo(({
                 objectPosition: getFocalPositionStyle(effectiveFocal),
               }}
               className={`block w-full ${
-                frame.cssAspectRatio ? 'h-full' : 'h-auto max-h-[720px]'
+                frame.cssAspectRatio ? 'h-full' : 'h-auto'
               }`}
             />
           )}

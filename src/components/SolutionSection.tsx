@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Pencil, Play, Sparkles } from 'lucide-react';
+import { Pencil, Play, Sparkles } from 'lucide-react';
 import { useOptionalVisualEditor } from '../context/VisualEditorContext';
 import { SolutionResourceCard } from '../data/landingContent';
 import type { HeroOfferPresentation } from '../utils/heroOffer';
@@ -18,6 +18,7 @@ import {
   getSolutionCardVideoState,
   isPlayableVideoAssignment,
   pauseSiblingVideoHandles,
+  resolveStoryVideoFrameSpec,
   selectActiveSolutionVideo,
 } from '../utils/solutionVideoPlayback';
 import {
@@ -192,7 +193,24 @@ export const SolutionSection: React.FC<SolutionSectionProps> = React.memo(({
   const [failedPosters, setFailedPosters] = useState<Record<string, string>>({});
   const [failedUrls, setFailedUrls] = useState<Record<string, string>>({});
   const [playingSlotId, setPlayingSlotId] = useState<string | null>(null);
+  const [naturalSizes, setNaturalSizes] = useState<
+    Record<string, { width: number; height: number }>
+  >({});
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+
+  const recordNaturalSize = useCallback(
+    (slotId: string, width: number, height: number) => {
+      if (!(width > 0 && height > 0)) return;
+      setNaturalSizes((prev) => {
+        const current = prev[slotId];
+        if (current && current.width === width && current.height === height) {
+          return prev;
+        }
+        return { ...prev, [slotId]: { width, height } };
+      });
+    },
+    []
+  );
 
   const { hidden, isPaletteCustom, paletteStyle, paddingClass } =
     getBuiltInSectionStyling(sectionConfig);
@@ -221,16 +239,6 @@ export const SolutionSection: React.FC<SolutionSectionProps> = React.memo(({
     setPlayingSlotId((prev) => selectActiveSolutionVideo(prev, slotId, 'play'));
   }, []);
 
-  const card01 = copy.cards[0];
-  const card02 = copy.cards[1];
-  const card03 = copy.cards[2];
-  const card04 = copy.cards[3];
-
-  const isCardPlayingVideo = (card: SolutionResourceCard) => {
-    const assigned = assignments[card.slotId];
-    return isPlayableVideoAssignment(assigned) && playingSlotId === card.slotId;
-  };
-
   const getCardFrameSpec = (card: SolutionResourceCard) => {
     const assigned = assignments[card.slotId];
     const mediaMeta = ve?.activeMediaSettings[card.slotId];
@@ -247,12 +255,25 @@ export const SolutionSection: React.FC<SolutionSectionProps> = React.memo(({
       explicitAspectRatio: mediaMeta?.aspectRatio,
       customAspect: mediaMeta?.customAspect,
       explicitObjectFit: mediaMeta?.objectFit || assigned?.objectFit,
-      fallbackObjectFit: 'cover',
+      fallbackObjectFit: 'contain',
+    });
+    const fallbackAsset = GENERATED_SOLUTION_IMAGES[card.imageKey];
+    const detected = naturalSizes[card.slotId];
+    const storyFrame = resolveStoryVideoFrameSpec({
+      naturalWidth: hasCustomLiveMedia
+        ? detected?.width
+        : fallbackAsset.width,
+      naturalHeight: hasCustomLiveMedia
+        ? detected?.height
+        : fallbackAsset.height,
+      explicitAspectRatio: frame.cssAspectRatio,
+      fallbackAspectRatio: card.aspectRatio,
     });
     return {
       hasCustomLiveMedia,
       isImage: hasCustomLiveMedia && !isPlayableVideoAssignment(assigned),
       frame,
+      storyFrame,
     };
   };
 
@@ -385,6 +406,13 @@ export const SolutionSection: React.FC<SolutionSectionProps> = React.memo(({
                 autoPlay={mediaMeta?.autoPlay ?? false}
                 playsInline
                 preload="metadata"
+                onLoadedMetadata={(e) =>
+                  recordNaturalSize(
+                    card.slotId,
+                    e.currentTarget.videoWidth,
+                    e.currentTarget.videoHeight
+                  )
+                }
                 onPlay={() => handleNativeVideoPlay(card.slotId)}
                 onPause={() =>
                   setPlayingSlotId((prev) =>
@@ -401,7 +429,7 @@ export const SolutionSection: React.FC<SolutionSectionProps> = React.memo(({
                   objectFit: effectiveFit,
                   objectPosition: getFocalPositionStyle(effectiveFocal),
                 }}
-                className="h-full w-full"
+                className="block h-full w-full"
               />
               {videoState.showPlayOverlay && !isActivelyEditing && (
                 <>
@@ -409,6 +437,13 @@ export const SolutionSection: React.FC<SolutionSectionProps> = React.memo(({
                     src={resolvedPosterSrc}
                     alt={presentation.altText}
                     referrerPolicy="no-referrer"
+                    onLoad={(e) =>
+                      recordNaturalSize(
+                        card.slotId,
+                        e.currentTarget.naturalWidth,
+                        e.currentTarget.naturalHeight
+                      )
+                    }
                     onError={handlePosterError}
                     style={{
                       objectFit: effectiveFit,
@@ -421,12 +456,12 @@ export const SolutionSection: React.FC<SolutionSectionProps> = React.memo(({
                     data-solution-play-btn={card.slotId}
                     aria-label={`Play ${card.title} video`}
                     onClick={() => handlePlayCardVideo(card.slotId)}
-                    className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-black/30 hover:bg-black/40 transition-colors cursor-pointer group/play focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542]"
+                    className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 bg-black/25 hover:bg-black/35 transition-colors cursor-pointer group/play focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542]"
                   >
-                    <span className="flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center rounded-full bg-[#C8F542] text-[#101323] shadow-xl transition-transform duration-200 group-hover/play:scale-105">
-                      <Play className="w-6 h-6 fill-current ml-0.5" aria-hidden="true" />
+                    <span className="flex h-16 w-16 sm:h-[72px] sm:w-[72px] items-center justify-center rounded-full bg-[#C8F542] text-[#101323] shadow-2xl transition-transform duration-200 group-hover/play:scale-105">
+                      <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-current ml-0.5" aria-hidden="true" />
                     </span>
-                    <span className="text-[11px] sm:text-xs font-bold tracking-wide text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
+                    <span className="text-xs font-bold tracking-wide text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
                       Play Video
                     </span>
                   </button>
@@ -447,9 +482,7 @@ export const SolutionSection: React.FC<SolutionSectionProps> = React.memo(({
         return (
           <div
             onClick={openInspector}
-            className={`relative w-full ${
-              frame.cssAspectRatio ? 'h-full' : ''
-            } ${isActivelyEditing ? 'cursor-pointer' : ''}`}
+            className={`relative h-full w-full ${isActivelyEditing ? 'cursor-pointer' : ''}`}
           >
             {editButtonOverlay}
             <img
@@ -460,14 +493,19 @@ export const SolutionSection: React.FC<SolutionSectionProps> = React.memo(({
               referrerPolicy="no-referrer"
               loading="lazy"
               decoding="async"
+              onLoad={(e) =>
+                recordNaturalSize(
+                  card.slotId,
+                  e.currentTarget.naturalWidth,
+                  e.currentTarget.naturalHeight
+                )
+              }
               onError={handleMediaError}
               style={{
                 objectFit: effectiveFit,
                 objectPosition: getFocalPositionStyle(effectiveFocal),
               }}
-              className={`${
-                frame.cssAspectRatio ? 'block h-full w-full' : 'block w-full h-auto'
-              } transition-transform duration-700 ease-out group-hover:scale-[1.04] motion-reduce:transition-none motion-reduce:group-hover:scale-100`}
+              className="block h-full w-full"
             />
           </div>
         );
@@ -557,367 +595,344 @@ export const SolutionSection: React.FC<SolutionSectionProps> = React.memo(({
           </ScrollRevealBlock>
         )}
 
-        {/* 2. Asymmetric Editorial Grid (Desktop: Featured Row 1, Balanced Portrait Pair Row 2, Wide Showcase Row 3 | Mobile: 1 Full, 2&3 Side-by-Side, 4 Full) */}
+        {/* 2. Personal Storytelling Video Sequence (Prominent Video on Top + Conversational Message Underneath) */}
         {!hidden.has('resourceCards') && (
           <div
             id="solution-editorial-grid"
-            className="mt-10 sm:mt-14 grid grid-cols-2 lg:grid-cols-12 gap-3.5 sm:gap-6 items-stretch"
+            className="mt-14 sm:mt-20 lg:mt-24 max-w-4xl mx-auto"
           >
-          {/* RESOURCE CARD 01 — Large Featured Card */}
-          <ScrollRevealBlock
-            delayMs={0}
-            className="col-span-2 lg:col-span-12"
-          >
-            <article
-              id={card01.id}
-              data-slot-id={card01.slotId}
-              className="group h-full rounded-[20px] bg-[#202127] border border-white/10 hover:border-[#C8F542]/55 transition-colors duration-300 overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-center shadow-xl"
-            >
-              {/* Large Cinematic Image Frame */}
-              {(() => {
-                const spec = getCardFrameSpec(card01);
-                const useNaturalOrCropped = spec.isImage;
-                return (
-                  <div
-                    style={
-                      useNaturalOrCropped && spec.frame.cssAspectRatio
-                        ? { aspectRatio: spec.frame.cssAspectRatio }
-                        : undefined
-                    }
-                    className={`lg:col-span-7 xl:col-span-8 relative overflow-hidden bg-[#14151A] ${
-                      useNaturalOrCropped
-                        ? 'w-full lg:self-center'
-                        : 'aspect-[16/9] lg:aspect-auto lg:min-h-[410px] lg:h-full'
-                    }`}
+            {copy.cards.map((card, index) => {
+              const spec = getCardFrameSpec(card);
+              const defaultFocal: MediaFocalPosition =
+                card.aspectRatio === '4:5' ? 'top-center' : 'center';
+              const hasCategory = card.categoryLabel.trim().length > 0;
+              const hasTitle = card.title.trim().length > 0;
+              const hasShortHeading = card.shortHeading.trim().length > 0;
+              const hasDescription = card.description.trim().length > 0;
+
+              return (
+                <ScrollRevealBlock
+                  key={card.id}
+                  delayMs={Math.min(index * 60, 180)}
+                  className={
+                    index > 0
+                      ? 'mt-16 pt-16 sm:mt-24 sm:pt-24 lg:mt-28 lg:pt-28 border-t border-white/10'
+                      : ''
+                  }
+                >
+                  <article
+                    id={card.id}
+                    data-slot-id={card.slotId}
+                    data-story-layout="video-then-message"
+                    data-media-orientation={spec.storyFrame.orientation}
+                    className="flex flex-col items-center"
                   >
-                    {renderCardMedia(card01, 'center')}
-                    {!isCardPlayingVideo(card01) && (
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#202127]/65 via-transparent to-transparent lg:bg-gradient-to-r lg:from-transparent lg:via-transparent lg:to-[#202127]/55"
-                      />
-                    )}
-                  </div>
-                );
-              })()}
-
-              {/* Integrated Dark Information Panel */}
-              <div className="lg:col-span-5 xl:col-span-4 p-5 sm:p-8 lg:p-9 flex flex-col justify-center bg-[#202127]">
-                <div className="flex items-center justify-between gap-3">
-                  <EditableRichText
-                    fieldKey={`solution_card_${card01.number}_category`}
-                    value={card01.categoryLabel}
-                    as="span"
-                    label={`Card ${card01.number} Category`}
-                    multiline={false}
-                    className="text-[11px] sm:text-xs font-mono-num font-bold uppercase tracking-widest text-[#C8F542]"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#B5B5BC] transition-all duration-300 group-hover:border-[#C8F542]/50 group-hover:text-[#C8F542] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0 motion-reduce:group-hover:translate-y-0 shrink-0"
-                  >
-                    <ArrowUpRight className="w-4 h-4" />
-                  </span>
-                </div>
-
-                <EditableRichText
-                  fieldKey={`solution_card_${card01.number}_title`}
-                  value={card01.title}
-                  as="h3"
-                  label={`Card ${card01.number} Title`}
-                  multiline={false}
-                  className="mt-4 sm:mt-5 text-2xl sm:text-3xl font-extrabold tracking-tight text-white leading-tight"
-                />
-
-                <EditableRichText
-                  fieldKey={`solution_card_${card01.number}_short_heading`}
-                  value={card01.shortHeading}
-                  as="p"
-                  label={`Card ${card01.number} Short Heading`}
-                  multiline={false}
-                  className="mt-2.5 text-sm sm:text-base font-semibold text-white/90 leading-snug"
-                />
-
-                <EditableRichText
-                  fieldKey={`solution_card_${card01.number}_description`}
-                  value={card01.description}
-                  as="p"
-                  label={`Card ${card01.number} Description`}
-                  className="mt-3 text-sm sm:text-[15px] text-[#B5B5BC] leading-relaxed"
-                />
-              </div>
-            </article>
-          </ScrollRevealBlock>
-
-          {/* RESOURCE CARD 02 — Vertical Editorial Portrait (Side-by-Side with Card 03) */}
-          <ScrollRevealBlock
-            delayMs={90}
-            className="col-span-1 lg:col-span-6"
-          >
-            <article
-              id={card02.id}
-              data-slot-id={card02.slotId}
-              className="group h-full rounded-[20px] bg-[#202127] border border-white/10 hover:border-[#C8F542]/55 transition-colors duration-300 overflow-hidden flex flex-col shadow-lg"
-            >
-              {(() => {
-                const spec = getCardFrameSpec(card02);
-                const useNaturalOrCropped = spec.isImage;
-                return (
-                  <div
-                    style={
-                      useNaturalOrCropped && spec.frame.cssAspectRatio
-                        ? { aspectRatio: spec.frame.cssAspectRatio }
-                        : undefined
-                    }
-                    className={`relative overflow-hidden bg-[#14151A] ${
-                      useNaturalOrCropped
-                        ? 'w-full'
-                        : 'aspect-[4/5] sm:aspect-[5/5.2] lg:aspect-[4/3.6]'
-                    }`}
-                  >
-                    {renderCardMedia(card02, 'top-center')}
-                    {!isCardPlayingVideo(card02) && (
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#202127] via-[#202127]/15 to-transparent"
-                      />
-                    )}
-                  </div>
-                );
-              })()}
-
-              <div className="flex-1 p-3.5 sm:p-7 lg:p-8 flex flex-col justify-between bg-[#202127]">
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] sm:text-xs font-mono-num font-bold uppercase tracking-wider sm:tracking-widest text-[#C8F542]">
-                      {isActivelyEditing ? (
-                        <EditableRichText
-                          fieldKey={`solution_card_${card02.number}_category`}
-                          value={card02.categoryLabel}
-                          as="span"
-                          label={`Card ${card02.number} Category`}
-                          multiline={false}
-                        />
-                      ) : card02.categoryLabel.trim().length > 0 ? (
-                        card02.categoryLabel
-                      ) : null}
-                    </span>
-                    <span
-                      aria-hidden="true"
-                      className="inline-flex sm:h-8 sm:w-8 items-center justify-center sm:rounded-full sm:border sm:border-white/10 sm:bg-white/[0.03] text-[#B5B5BC] transition-all duration-300 sm:group-hover:border-[#C8F542]/50 group-hover:text-[#C8F542] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0 motion-reduce:group-hover:translate-y-0 shrink-0"
+                    {/* 1. Prominent Video Displayed at the Top */}
+                    <div
+                      style={{ aspectRatio: spec.storyFrame.aspectRatioCss }}
+                      className={`relative w-full ${spec.storyFrame.maxWidthClass} mx-auto overflow-hidden rounded-2xl bg-[#14151A] ring-1 ring-white/10 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.75)]`}
                     >
-                      <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                    </span>
-                  </div>
+                      {renderCardMedia(card, defaultFocal)}
+                    </div>
 
-                  <EditableRichText
-                    fieldKey={`solution_card_${card02.number}_title`}
-                    value={card02.title}
-                    as="h3"
-                    label={`Card ${card02.number} Title`}
-                    multiline={false}
-                    className="mt-2 sm:mt-4 min-h-[2.6em] sm:min-h-0 text-[15px] sm:text-2xl font-extrabold tracking-tight text-white leading-snug"
-                  />
+                    {/* 2. Personal, Conversational Message Immediately Underneath */}
+                    {(isActivelyEditing ||
+                      hasCategory ||
+                      hasTitle ||
+                      hasShortHeading ||
+                      hasDescription) && (
+                      <div className="mt-7 sm:mt-9 lg:mt-10 w-full max-w-[60ch] mx-auto px-1 sm:px-2">
+                        {(isActivelyEditing || hasCategory) && (
+                          <div className="mb-3">
+                            <EditableRichText
+                              fieldKey={`solution_card_${card.number}_category`}
+                              value={card.categoryLabel}
+                              as="p"
+                              label={`Card ${card.number} Category`}
+                              multiline={false}
+                              className="text-[11px] sm:text-xs font-mono-num font-semibold uppercase tracking-[0.16em] text-[#C8F542]/90"
+                            />
+                          </div>
+                        )}
 
-                  <EditableRichText
-                    fieldKey={`solution_card_${card02.number}_short_heading`}
-                    value={card02.shortHeading}
-                    as="p"
-                    label={`Card ${card02.number} Short Heading`}
-                    multiline={false}
-                    className="mt-1.5 sm:mt-2 text-xs sm:text-[15px] font-semibold text-white/90 leading-snug"
-                  />
+                        {(isActivelyEditing || hasTitle) && (
+                          <EditableRichText
+                            fieldKey={`solution_card_${card.number}_title`}
+                            value={card.title}
+                            as="h3"
+                            label={`Card ${card.number} Title`}
+                            multiline={false}
+                            className="text-[22px] sm:text-[26px] lg:text-[28px] font-bold tracking-[-0.02em] text-white leading-[1.22] text-balance"
+                          />
+                        )}
 
-                  <EditableRichText
-                    fieldKey={`solution_card_${card02.number}_description`}
-                    value={card02.description}
-                    as="p"
-                    label={`Card ${card02.number} Description`}
-                    className="mt-2 sm:mt-2.5 text-[11px] sm:text-sm text-[#B5B5BC] leading-relaxed"
-                  />
-                </div>
-              </div>
-            </article>
-          </ScrollRevealBlock>
+                        {(isActivelyEditing || hasShortHeading) && (
+                          <EditableRichText
+                            fieldKey={`solution_card_${card.number}_short_heading`}
+                            value={card.shortHeading}
+                            as="p"
+                            label={`Card ${card.number} Short Heading`}
+                            multiline={false}
+                            className="mt-4 text-[17px] sm:text-[18.5px] font-medium text-[#EEF1F7] leading-[1.55]"
+                          />
+                        )}
 
-          {/* RESOURCE CARD 03 — Vertical 3D Animated Character (Side-by-Side with Card 02) */}
-          <ScrollRevealBlock
-            delayMs={170}
-            className="col-span-1 lg:col-span-6"
-          >
-            <article
-              id={card03.id}
-              data-slot-id={card03.slotId}
-              className="group h-full rounded-[20px] bg-[#202127] border border-white/10 hover:border-[#C8F542]/55 transition-colors duration-300 overflow-hidden flex flex-col shadow-lg"
-            >
-              {(() => {
-                const spec = getCardFrameSpec(card03);
-                const useNaturalOrCropped = spec.isImage;
-                return (
-                  <div
-                    style={
-                      useNaturalOrCropped && spec.frame.cssAspectRatio
-                        ? { aspectRatio: spec.frame.cssAspectRatio }
-                        : undefined
-                    }
-                    className={`relative overflow-hidden bg-[#14151A] ${
-                      useNaturalOrCropped
-                        ? 'w-full'
-                        : 'aspect-[4/5] sm:aspect-[5/5.2] lg:aspect-[4/3.6]'
-                    }`}
-                  >
-                    {renderCardMedia(card03, 'top-center')}
-                    {!isCardPlayingVideo(card03) && (
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#202127] via-[#202127]/15 to-transparent"
-                      />
+                        {(isActivelyEditing || hasDescription) && (
+                          <EditableRichText
+                            fieldKey={`solution_card_${card.number}_description`}
+                            value={card.description}
+                            as="p"
+                            label={`Card ${card.number} Description`}
+                            className="mt-4 text-[15.5px] sm:text-[16.5px] lg:text-[17px] text-[#B8C0CF] leading-[1.82] whitespace-pre-line"
+                          />
+                        )}
+                      </div>
                     )}
-                  </div>
-                );
-              })()}
-
-              <div className="flex-1 p-3.5 sm:p-7 lg:p-8 flex flex-col justify-between bg-[#202127]">
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] sm:text-xs font-mono-num font-bold uppercase tracking-wider sm:tracking-widest text-[#C8F542]">
-                      {isActivelyEditing ? (
-                        <EditableRichText
-                          fieldKey={`solution_card_${card03.number}_category`}
-                          value={card03.categoryLabel}
-                          as="span"
-                          label={`Card ${card03.number} Category`}
-                          multiline={false}
-                        />
-                      ) : card03.categoryLabel.trim().length > 0 ? (
-                        card03.categoryLabel
-                      ) : null}
-                    </span>
-                    <span
-                      aria-hidden="true"
-                      className="inline-flex sm:h-8 sm:w-8 items-center justify-center sm:rounded-full sm:border sm:border-white/10 sm:bg-white/[0.03] text-[#B5B5BC] transition-all duration-300 sm:group-hover:border-[#C8F542]/50 group-hover:text-[#C8F542] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0 motion-reduce:group-hover:translate-y-0 shrink-0"
-                    >
-                      <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                    </span>
-                  </div>
-
-                  <EditableRichText
-                    fieldKey={`solution_card_${card03.number}_title`}
-                    value={card03.title}
-                    as="h3"
-                    label={`Card ${card03.number} Title`}
-                    multiline={false}
-                    className="mt-2 sm:mt-4 min-h-[2.6em] sm:min-h-0 text-[15px] sm:text-2xl font-extrabold tracking-tight text-white leading-snug"
-                  />
-
-                  <EditableRichText
-                    fieldKey={`solution_card_${card03.number}_short_heading`}
-                    value={card03.shortHeading}
-                    as="p"
-                    label={`Card ${card03.number} Short Heading`}
-                    multiline={false}
-                    className="mt-1.5 sm:mt-2 text-xs sm:text-[15px] font-semibold text-white/90 leading-snug"
-                  />
-
-                  <EditableRichText
-                    fieldKey={`solution_card_${card03.number}_description`}
-                    value={card03.description}
-                    as="p"
-                    label={`Card ${card03.number} Description`}
-                    className="mt-2 sm:mt-2.5 text-[11px] sm:text-sm text-[#B5B5BC] leading-relaxed"
-                  />
-                </div>
-              </div>
-            </article>
-          </ScrollRevealBlock>
-
-          {/* RESOURCE CARD 04 — Wide Showcase Card Underneath */}
-          <ScrollRevealBlock
-            delayMs={120}
-            className="col-span-2 lg:col-span-12"
-          >
-            <article
-              id={card04.id}
-              data-slot-id={card04.slotId}
-              className="group h-full rounded-[20px] bg-[#202127] border border-white/10 hover:border-[#C8F542]/55 transition-colors duration-300 overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-center shadow-xl"
-            >
-              {/* Widescreen Commercial Product Frame (Top on Mobile, Right on Desktop for Asymmetric Rhythm) */}
-              {(() => {
-                const spec = getCardFrameSpec(card04);
-                const useNaturalOrCropped = spec.isImage;
-                return (
-                  <div
-                    style={
-                      useNaturalOrCropped && spec.frame.cssAspectRatio
-                        ? { aspectRatio: spec.frame.cssAspectRatio }
-                        : undefined
-                    }
-                    className={`order-1 lg:order-2 lg:col-span-7 xl:col-span-8 relative overflow-hidden bg-[#14151A] ${
-                      useNaturalOrCropped
-                        ? 'w-full lg:self-center'
-                        : 'aspect-[16/9] lg:aspect-auto lg:min-h-[380px] lg:h-full'
-                    }`}
-                  >
-                    {renderCardMedia(card04, 'center')}
-                    {!isCardPlayingVideo(card04) && (
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#202127]/65 via-transparent to-transparent lg:bg-gradient-to-l lg:from-transparent lg:via-transparent lg:to-[#202127]/60"
-                      />
-                    )}
-                  </div>
-                );
-              })()}
-
-              {/* Integrated Dark Information Panel */}
-              <div className="order-2 lg:order-1 lg:col-span-5 xl:col-span-4 p-5 sm:p-8 lg:p-9 flex flex-col justify-center bg-[#202127]">
-                <div className="flex items-center justify-between gap-3">
-                  <EditableRichText
-                    fieldKey={`solution_card_${card04.number}_category`}
-                    value={card04.categoryLabel}
-                    as="span"
-                    label={`Card ${card04.number} Category`}
-                    multiline={false}
-                    className="text-[11px] sm:text-xs font-mono-num font-bold uppercase tracking-widest text-[#C8F542]"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#B5B5BC] transition-all duration-300 group-hover:border-[#C8F542]/50 group-hover:text-[#C8F542] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0 motion-reduce:group-hover:translate-y-0 shrink-0"
-                  >
-                    <ArrowUpRight className="w-4 h-4" />
-                  </span>
-                </div>
-
-                <EditableRichText
-                  fieldKey={`solution_card_${card04.number}_title`}
-                  value={card04.title}
-                  as="h3"
-                  label={`Card ${card04.number} Title`}
-                  multiline={false}
-                  className="mt-4 sm:mt-5 text-2xl sm:text-3xl font-extrabold tracking-tight text-white leading-tight"
-                />
-
-                <EditableRichText
-                  fieldKey={`solution_card_${card04.number}_short_heading`}
-                  value={card04.shortHeading}
-                  as="p"
-                  label={`Card ${card04.number} Short Heading`}
-                  multiline={false}
-                  className="mt-2.5 text-sm sm:text-base font-semibold text-white/90 leading-snug"
-                />
-
-                <EditableRichText
-                  fieldKey={`solution_card_${card04.number}_description`}
-                  value={card04.description}
-                  as="p"
-                  label={`Card ${card04.number} Description`}
-                  className="mt-3 text-sm sm:text-[15px] text-[#B5B5BC] leading-relaxed"
-                />
-              </div>
-            </article>
-          </ScrollRevealBlock>
-        </div>
+                  </article>
+                </ScrollRevealBlock>
+              );
+            })}
+          </div>
         )}
+
+        {/* Dynamic Extra Showcase Media added via Admin */}
+        {(() => {
+          const extraMediaRecords = Object.values(assignments)
+            .filter((rec) => {
+              if (!rec || !rec.slotId.startsWith('solution-extra-media-')) {
+                return false;
+              }
+              const meta = ve?.activeMediaSettings[rec.slotId];
+              if (meta?.hidden && !isActivelyEditing) return false;
+              if (rec.visible === false && !isActivelyEditing) return false;
+              if (!rec.secureUrl && !isActivelyEditing) return false;
+              if (failedUrls[rec.slotId] === rec.secureUrl && !isActivelyEditing) {
+                return false;
+              }
+              return true;
+            })
+            .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
+
+          if (extraMediaRecords.length === 0) return null;
+
+          return (
+            <div
+              id="solution-extra-media-gallery"
+              className="mt-16 pt-16 sm:mt-24 sm:pt-24 border-t border-white/10 max-w-4xl mx-auto space-y-14 sm:space-y-20"
+            >
+              {extraMediaRecords.map((rec, idx) => {
+                const meta = ve?.activeMediaSettings[rec.slotId];
+                const isVideo = isPlayableVideoAssignment(rec);
+                const isHidden = Boolean(meta?.hidden) || rec.visible === false;
+                const displayTitle =
+                  rec.assetTitle && rec.assetTitle !== rec.slotLabel
+                    ? rec.assetTitle
+                    : '';
+                const displayCaption =
+                  rec.altText && rec.altText !== rec.slotLabel ? rec.altText : '';
+                const frame = resolveCroppedMediaFrame({
+                  url: rec.secureUrl || undefined,
+                  explicitAspectRatio: meta?.aspectRatio,
+                  customAspect: meta?.customAspect,
+                  fallbackAspectRatio: 'auto',
+                  explicitObjectFit: meta?.objectFit || rec.objectFit,
+                  fallbackObjectFit: isVideo ? 'cover' : 'contain',
+                });
+                const focalPos = getFocalPositionStyle(
+                  meta?.focalPosition || rec.focalPosition || 'center'
+                );
+
+                const openExtraInspector = (e: React.MouseEvent) => {
+                  if (!isActivelyEditing || !ve) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  ve.openMediaInspector({
+                    kind: 'assignment',
+                    slotId: rec.slotId,
+                    title: displayTitle || `Extra Showcase Media ${idx + 1}`,
+                    defaultAspect: 'auto',
+                    expectedType: 'any',
+                  });
+                };
+
+                const candidates = rec.secureUrl
+                  ? buildMediaCandidateUrls(rec, {
+                      primaryWidth: isVideo ? 960 : 960,
+                      fallbackWidths: isVideo ? [720, 640] : [720, 480],
+                      quality: isVideo ? 'auto:eco' : 'auto',
+                      resourceType: isVideo ? 'video' : 'image',
+                    })
+                  : [];
+                const candidateIdx = candidateIndices[rec.slotId] ?? 0;
+                const activeUrl = candidates[candidateIdx];
+
+                const handleExtraError = () => {
+                  if (candidateIdx + 1 < candidates.length) {
+                    setCandidateIndices((prev) => ({
+                      ...prev,
+                      [rec.slotId]: candidateIdx + 1,
+                    }));
+                    return;
+                  }
+                  setFailedUrls((prev) => ({
+                    ...prev,
+                    [rec.slotId]: rec.secureUrl,
+                  }));
+                };
+
+                const responsiveImg =
+                  !isVideo && rec.secureUrl && candidateIdx === 0
+                    ? getCloudinaryResponsiveImageAttrs(rec.secureUrl, {
+                        widths: [420, 680, 960],
+                        sizes: '(max-width: 768px) 92vw, 768px',
+                      })
+                    : null;
+
+                const posters = isVideo && rec.secureUrl
+                  ? buildPosterCandidateUrls(rec, null, 720)
+                  : [];
+                const posterIdx = posterIndices[rec.slotId] ?? 0;
+                const activePoster =
+                  meta?.posterUrl ||
+                  (failedPosters[rec.slotId] === rec.secureUrl
+                    ? undefined
+                    : posters[posterIdx]);
+                const videoState = getSolutionCardVideoState(
+                  rec.slotId,
+                  playingSlotId,
+                  true
+                );
+
+                return (
+                  <ScrollRevealBlock key={rec.slotId} delayMs={60}>
+                    <article
+                      data-slot-id={rec.slotId}
+                      data-extra-solution-media="true"
+                      className="flex flex-col items-center"
+                    >
+                      <div
+                        onClick={openExtraInspector}
+                        style={
+                          frame.cssAspectRatio
+                            ? { aspectRatio: frame.cssAspectRatio }
+                            : undefined
+                        }
+                        className={`relative w-full max-w-3xl mx-auto overflow-hidden rounded-2xl bg-[#14151A] ring-1 ring-white/10 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.75)] ${
+                          isActivelyEditing ? 'cursor-pointer' : ''
+                        }`}
+                      >
+                        {isActivelyEditing && (
+                          <button
+                            type="button"
+                            onClick={openExtraInspector}
+                            className="absolute top-3 left-3 z-30 inline-flex items-center gap-1.5 rounded-lg border border-[#C8F542] bg-[#101323]/92 px-2.5 py-1 text-[11px] font-bold text-[#C8F542] shadow-md cursor-pointer"
+                          >
+                            <Pencil className="h-3 w-3" aria-hidden="true" />
+                            <span>{isHidden ? 'Hidden · Restore' : 'Edit Media'}</span>
+                          </button>
+                        )}
+
+                        {!rec.secureUrl || isHidden ? (
+                          <div className="flex min-h-[180px] items-center justify-center p-6 text-center text-xs text-[#9BA3B8]">
+                            {isHidden
+                              ? 'Hidden extra media. Click Edit Media to restore.'
+                              : 'Empty extra media slot. Upload an image or video in Admin or click Edit Media.'}
+                          </div>
+                        ) : isVideo && activeUrl ? (
+                          <div className="relative w-full">
+                            <video
+                              key={activeUrl}
+                              ref={(el) => {
+                                videoRefs.current[rec.slotId] = el;
+                              }}
+                              data-solution-video={rec.slotId}
+                              data-playing={videoState.isCardPlaying ? 'true' : 'false'}
+                              src={activeUrl}
+                              poster={activePoster}
+                              controls={meta?.controls ?? videoState.shouldRenderControls}
+                              muted={meta?.muted ?? false}
+                              loop={meta?.loop ?? false}
+                              autoPlay={meta?.autoPlay ?? false}
+                              playsInline
+                              preload="metadata"
+                              onPlay={() => handleNativeVideoPlay(rec.slotId)}
+                              onPause={() =>
+                                setPlayingSlotId((prev) =>
+                                  selectActiveSolutionVideo(prev, rec.slotId, 'pause')
+                                )
+                              }
+                              onEnded={() =>
+                                setPlayingSlotId((prev) =>
+                                  selectActiveSolutionVideo(prev, rec.slotId, 'ended')
+                                )
+                              }
+                              onError={handleExtraError}
+                              style={{
+                                objectFit: frame.effectiveObjectFit,
+                                objectPosition: focalPos,
+                              }}
+                              className={`block w-full ${
+                                frame.cssAspectRatio ? 'h-full' : 'h-auto max-h-[82vh]'
+                              }`}
+                            />
+                            {videoState.showPlayOverlay && !isActivelyEditing && (
+                              <button
+                                type="button"
+                                aria-label={`Play ${displayTitle || 'video'}`}
+                                onClick={() => handlePlayCardVideo(rec.slotId)}
+                                className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 bg-black/25 hover:bg-black/35 transition-colors cursor-pointer group/play focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542]"
+                              >
+                                <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[#C8F542] text-[#101323] shadow-2xl transition-transform duration-200 group-hover/play:scale-105">
+                                  <Play className="w-6 h-6 fill-current ml-0.5" aria-hidden="true" />
+                                </span>
+                                <span className="text-xs font-bold tracking-wide text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
+                                  Play Video
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        ) : activeUrl ? (
+                          <img
+                            src={responsiveImg?.src || activeUrl}
+                            srcSet={responsiveImg?.srcSet}
+                            sizes={responsiveImg?.sizes}
+                            alt={displayCaption || displayTitle || `Showcase visual ${idx + 1}`}
+                            referrerPolicy="no-referrer"
+                            loading="lazy"
+                            decoding="async"
+                            onError={handleExtraError}
+                            style={{
+                              objectFit: frame.effectiveObjectFit,
+                              objectPosition: focalPos,
+                            }}
+                            className={`block w-full ${
+                              frame.cssAspectRatio ? 'h-full' : 'h-auto'
+                            }`}
+                          />
+                        ) : null}
+                      </div>
+
+                      {(displayTitle || displayCaption) && (
+                        <div className="mt-5 w-full max-w-[60ch] mx-auto px-1 text-center">
+                          {displayTitle && (
+                            <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+                              {displayTitle}
+                            </h3>
+                          )}
+                          {displayCaption && (
+                            <p className="mt-2 text-sm sm:text-base text-[#B8C0CF] leading-relaxed">
+                              {displayCaption}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  </ScrollRevealBlock>
+                );
+              })}
+            </div>
+          );
+        })()}
 
         {offer && (
           <InlineBlocksAnchor

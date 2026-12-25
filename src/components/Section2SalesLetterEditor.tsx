@@ -1471,13 +1471,65 @@ export const Section2SalesLetterEditor: React.FC<Section2SalesLetterEditorProps>
                     {t}
                   </button>
                 ))}
+                <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8F542]/45 bg-[#C8F542]/15 px-3 py-2 text-xs font-bold text-[#C8F542] hover:bg-[#C8F542]/25 cursor-pointer whitespace-nowrap">
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Upload New</span>
+                  <input
+                    type="file"
+                    accept={
+                      pickerTarget.kind === 'video-strip'
+                        ? 'video/*,image/*'
+                        : 'image/*,video/*'
+                    }
+                    multiple={pickerTarget.kind === 'video-strip'}
+                    className="hidden"
+                    onChange={(e) => {
+                      const files = e.target.files;
+                      if (files && files.length > 0) {
+                        const targetSnap = pickerTarget;
+                        setPickerTarget(null);
+                        void handleFilesUploadForBlock(
+                          targetSnap.blockId,
+                          targetSnap.kind,
+                          files
+                        );
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
               </div>
             </div>
 
             <div className="mt-4 flex-1 overflow-y-auto space-y-2.5 pr-1">
               {filteredLibraryAssets.length === 0 ? (
-                <div className="rounded-xl border border-[#F5F6F8]/10 bg-[#101323] py-10 px-4 text-center text-xs text-[#9BA3B8]">
-                  No matching media found in your Cloudinary library yet. Use <strong>Upload Videos</strong> directly in the workspace to upload new files.
+                <div className="rounded-xl border border-[#F5F6F8]/10 bg-[#101323] py-10 px-4 text-center space-y-3">
+                  <p className="text-xs text-[#9BA3B8]">
+                    No matching media found in your Cloudinary library yet.
+                  </p>
+                  <label className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8F542] px-4 py-2 text-xs font-bold text-[#101323] hover:bg-[#d4f862] cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Upload Image or Video</span>
+                    <input
+                      type="file"
+                      accept="image/*,video/*"
+                      multiple={pickerTarget.kind === 'video-strip'}
+                      className="hidden"
+                      onChange={(e) => {
+                        const files = e.target.files;
+                        if (files && files.length > 0) {
+                          const targetSnap = pickerTarget;
+                          setPickerTarget(null);
+                          void handleFilesUploadForBlock(
+                            targetSnap.blockId,
+                            targetSnap.kind,
+                            files
+                          );
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
                 </div>
               ) : (
                 filteredLibraryAssets.map((asset) => (

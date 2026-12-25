@@ -69,6 +69,7 @@ import {
   type VisualEditorMeta,
   validateVisualEditorMeta,
 } from './src/utils/visualEditor.ts';
+import { toAssignmentTimestampMs } from './src/utils/assignmentMerge.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -740,12 +741,7 @@ async function refreshPublicSectionAssignments(): Promise<CachedSectionAssignmen
         typeof decoded.secureUrl === 'string' &&
         decoded.secureUrl.startsWith('https://')
       ) {
-        const fsUpdatedMs =
-          typeof decoded.updatedAt === 'string'
-            ? Date.parse(decoded.updatedAt) || 0
-            : typeof decoded.updatedAt === 'number'
-              ? decoded.updatedAt
-              : 0;
+        const fsUpdatedMs = toAssignmentTimestampMs(decoded.updatedAt);
         const deletedAt = deletedSectionSlotTimestamps[decoded.slotId] || 0;
         if (deletedAt > 0 && deletedAt >= fsUpdatedMs) {
           continue;
@@ -757,16 +753,10 @@ async function refreshPublicSectionAssignments(): Promise<CachedSectionAssignmen
     for (const [slotId, cachedRec] of Object.entries(
       cachedSectionAssignments.assignments
     )) {
-      const localAt =
-        cachedRec && typeof cachedRec._localPublishAt === 'number'
-          ? cachedRec._localPublishAt
-          : 0;
+      const localAt = toAssignmentTimestampMs(cachedRec?._localPublishAt);
       if (localAt > 0) {
         const fsRec = nextMap[slotId];
-        const fsUpdatedMs =
-          fsRec && typeof fsRec.updatedAt === 'string'
-            ? Date.parse(fsRec.updatedAt) || 0
-            : 0;
+        const fsUpdatedMs = fsRec ? toAssignmentTimestampMs(fsRec.updatedAt) : 0;
         if (localAt >= fsUpdatedMs) {
           nextMap[slotId] = cachedRec;
         }
@@ -846,6 +836,78 @@ async function fetchPublicMediaAssetsRest(): Promise<
   } catch {
     return [];
   }
+}
+
+async function fetchCloudinaryFolderAssetsRest(): Promise<
+  Array<Record<string, unknown>>
+> {
+  const cloudName = (process.env.CLOUDINARY_CLOUD_NAME || '').trim();
+  const apiKey = (process.env.CLOUDINARY_API_KEY || '').trim();
+  const apiSecret = (process.env.CLOUDINARY_API_SECRET || '').trim();
+  if (!cloudName || !apiKey || !apiSecret) {
+    return [];
+  }
+
+  const authHeader = `Basic ${Buffer.from(`${apiKey}:${apiSecret}`, 'utf8').toString('base64')}`;
+  const results: Array<Record<string, unknown>> = [];
+
+  for (const resourceType of ['image', 'video'] as const) {
+    try {
+      const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(
+        cloudName
+      )}/resources/${resourceType}/upload?prefix=weekly_ai_tools/&max_results=100`;
+      const response = await fetch(endpoint, {
+        method: 'GET',
+        headers: { Authorization: authHeader },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) continue;
+      const json = (await response.json()) as {
+        resources?: Array<{
+          asset_id?: string;
+          public_id?: string;
+          secure_url?: string;
+          resource_type?: string;
+          format?: string;
+          width?: number;
+          height?: number;
+          bytes?: number;
+          created_at?: string;
+        }>;
+      };
+      for (const r of json.resources || []) {
+        if (!r.public_id || !r.secure_url || !r.secure_url.startsWith('https://')) {
+          continue;
+        }
+        const createdMs = r.created_at ? Date.parse(r.created_at) || Date.now() : Date.now();
+        const shortName = r.public_id.split('/').pop() || r.public_id;
+        results.push({
+          id: `cld_${r.asset_id || shortName}`.slice(0, 128),
+          publicId: r.public_id.slice(0, 300),
+          secureUrl: r.secure_url.slice(0, 1000),
+          resourceType: r.resource_type === 'video' ? 'video' : 'image',
+          format: (r.format || 'file').slice(0, 24),
+          category:
+            r.resource_type === 'video'
+              ? 'AI Video Examples'
+              : 'General Website Media',
+          title: shortName.slice(0, 160),
+          altText: shortName.slice(0, 300),
+          width: Math.min(20000, Math.max(0, Number(r.width) || 0)),
+          height: Math.min(20000, Math.max(0, Number(r.height) || 0)),
+          bytes: Math.min(500000000, Math.max(0, Number(r.bytes) || 0)),
+          uploadedByUid: 'cloudinary_sync',
+          isPublic: true,
+          createdAt: r.created_at || new Date(createdMs).toISOString(),
+          updatedAt: r.created_at || new Date(createdMs).toISOString(),
+        });
+      }
+    } catch {
+      // ignore transient Cloudinary Admin API errors
+    }
+  }
+
+  return results;
 }
 
 const adminApp = firebaseProjectId
@@ -2510,8 +2572,27 @@ async function startServer() {
     requireAdminAuth,
     async (_req: AuthenticatedRequest, res: Response) => {
       res.setHeader('Cache-Control', 'no-store');
-      const assets = await fetchPublicMediaAssetsRest();
-      res.json({ assets });
+      const [firestoreAssets, cloudinaryAssets] = await Promise.all([
+        fetchPublicMediaAssetsRest(),
+        fetchCloudinaryFolderAssetsRest(),
+      ]);
+      const seenPublicIds = new Set<string>();
+      const merged: Array<Record<string, unknown>> = [];
+      for (const item of [...firestoreAssets, ...cloudinaryAssets]) {
+        const pubId = typeof item.publicId === 'string' ? item.publicId.trim() : '';
+        if (pubId) {
+          if (seenPublicIds.has(pubId)) continue;
+          seenPublicIds.add(pubId);
+        }
+        merged.push(item);
+      }
+      const toMs = (raw: unknown): number => {
+        if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+        if (typeof raw === 'string') return Date.parse(raw) || 0;
+        return 0;
+      };
+      merged.sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+      res.json({ assets: merged });
     }
   );
 

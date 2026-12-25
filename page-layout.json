@@ -327,7 +327,7 @@
             "focalPosition": "center",
             "objectFit": "contain"
           },
-          "aspectRatio": "16:9",
+          "aspectRatio": "auto",
           "maxWidth": "large"
         },
         {
@@ -373,7 +373,7 @@
             "focalPosition": "center",
             "objectFit": "contain"
           },
-          "aspectRatio": "16:9",
+          "aspectRatio": "auto",
           "maxWidth": "large"
         },
         {
@@ -403,7 +403,7 @@
             "focalPosition": "center",
             "objectFit": "contain"
           },
-          "aspectRatio": "16:9",
+          "aspectRatio": "auto",
           "maxWidth": "large"
         },
         {
@@ -502,7 +502,7 @@
       },
       "hiddenElements": [],
       "blocks": [],
-      "updatedAt": 1798026000000
+      "updatedAt": 1798028157166
     },
     {
       "sectionId": "the-solution",
@@ -524,8 +524,29 @@
         "borderColor": "#2B2E36"
       },
       "hiddenElements": [],
-      "blocks": [],
-      "updatedAt": 1797561297954
+      "blocks": [
+        {
+          "id": "blk_my0c6tdl_430lm",
+          "type": "single-media",
+          "placement": "inline",
+          "spaceAfter": "relaxed",
+          "afterElementId": "solution-after-grid",
+          "media": {
+            "assetId": "asset_1798042824270_1a8md",
+            "publicId": "weekly_ai_tools/whxsssiuuun6gzfptjbk",
+            "secureUrl": "https://res.cloudinary.com/militotech/video/upload/v1798042823/weekly_ai_tools/whxsssiuuun6gzfptjbk.mp4",
+            "posterUrl": "",
+            "resourceType": "video",
+            "title": "1002105660",
+            "caption": "1002105660",
+            "focalPosition": "center",
+            "objectFit": "cover"
+          },
+          "aspectRatio": "16:9",
+          "maxWidth": "full"
+        }
+      ],
+      "updatedAt": 1798042824284
     },
     {
       "sectionId": "student-creations",
@@ -689,5 +710,5 @@
       "updatedAt": 1797561297954
     }
   ],
-  "updatedAt": 1798026000000
+  "updatedAt": 1798165500000
 }

@@ -12,7 +12,7 @@ import React, {
   useMemo,
 } from 'react';
 import { lazyWithRetry } from './utils/lazyWithRetry';
-import { ArrowUpRight, MessageSquare, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import {
   VisualEditorProvider,
   useVisualEditor,
@@ -45,6 +45,11 @@ import {
 } from './utils/landingCopy';
 import { SectionAssignmentRecord } from './utils/mediaLibrary';
 import {
+  getAssignmentEffectiveTimestampMs,
+  mergeServerAndFirestoreAssignments,
+  type SectionAssignmentWithSync,
+} from './utils/assignmentMerge';
+import {
   DEFAULT_HERO_OFFER_CONFIG,
   HERO_OFFER_STORAGE_KEY,
   HERO_COUNTDOWN_VISITOR_KEY,
@@ -72,10 +77,7 @@ import {
   composeEditorialStatements,
   tokenizeEditorialEmphasis,
 } from './utils/editorialTypography';
-import {
-  FINAL_CTA_EDITORIAL_PRESET,
-  HERO_EDITORIAL_PRESET,
-} from './utils/editorialPresets';
+import { HERO_EDITORIAL_PRESET } from './utils/editorialPresets';
 import {
   COURSE_NOTIFICATIONS_DOC_ID,
   COURSE_NOTIFICATIONS_STORAGE_KEY,
@@ -126,19 +128,16 @@ const IntroducingSection = lazyWithRetry(
 const StudentCreationsSection = lazyWithRetry(
   () => import('./components/StudentCreationsSection')
 );
-const StudentTestimonialsSection = lazyWithRetry(
-  () => import('./components/StudentTestimonialsSection')
-);
 const TelegramCommunityProofSection = lazyWithRetry(
   () => import('./components/TelegramCommunityProofSection')
 );
-const WhoItsForSection = lazyWithRetry(
-  () => import('./components/WhoItsForSection')
-);
-const WhatMembersReceiveSection = lazyWithRetry(
-  () => import('./components/WhatMembersReceiveSection')
+const BeforeYouJoinSection = lazyWithRetry(
+  () => import('./components/BeforeYouJoinSection')
 );
 const PricingSection = lazyWithRetry(() => import('./components/PricingSection'));
+const BonusLiveClassesSection = lazyWithRetry(
+  () => import('./components/BonusLiveClassesSection')
+);
 const CheckoutVerificationModal = lazyWithRetry(() =>
   import('./components/CheckoutVerificationModal').then((m) => ({
     default: m.CheckoutVerificationModal,
@@ -650,7 +649,9 @@ export default function App() {
       }
     };
 
-    let cloudMap: Record<string, SectionAssignmentRecord> = readCachedCloudMap();
+    let cloudMap: Record<string, SectionAssignmentWithSync> = readCachedCloudMap();
+    let serverApiMap: Record<string, SectionAssignmentWithSync> = {};
+    let firestoreCloudMap: Record<string, SectionAssignmentWithSync> = {};
     let firestoreSynced = false;
 
     const readRawLocalMap = (): Record<string, SectionAssignmentRecord> => {
@@ -681,6 +682,8 @@ export default function App() {
       if (Array.isArray(deletedDetail)) {
         deletedDetail.forEach((delId) => {
           delete cloudMap[delId];
+          delete serverApiMap[delId];
+          delete firestoreCloudMap[delId];
         });
       }
 
@@ -693,17 +696,7 @@ export default function App() {
       Object.values(cloudMap).forEach((rec) => {
         if (!rec || rec.visible === false || !rec.secureUrl) return;
         const deletedAt = deletedTombstones[rec.slotId] || 0;
-        const recUpdatedRaw = rec.updatedAt as unknown;
-        const recUpdatedMs =
-          typeof recUpdatedRaw === 'number'
-            ? recUpdatedRaw
-            : recUpdatedRaw &&
-                typeof (recUpdatedRaw as { toMillis?: () => number }).toMillis ===
-                  'function'
-              ? (recUpdatedRaw as { toMillis: () => number }).toMillis()
-              : typeof recUpdatedRaw === 'string'
-                ? Date.parse(recUpdatedRaw) || 0
-                : 0;
+        const recUpdatedMs = getAssignmentEffectiveTimestampMs(rec);
         if (deletedAt > 0 && deletedAt >= recUpdatedMs) {
           return;
         }
@@ -753,14 +746,18 @@ export default function App() {
     fetch('/api/section-assignments', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!active || !data || !data.assignments || firestoreSynced) return;
-        const apiMap = data.assignments as Record<string, SectionAssignmentRecord>;
-        if (Object.keys(apiMap).length > 0) {
-          cloudMap = apiMap;
+        if (!active || !data || !data.assignments) return;
+        const apiMap = data.assignments as Record<string, SectionAssignmentWithSync>;
+        serverApiMap = apiMap;
+        const nextMerged = firestoreSynced
+          ? mergeServerAndFirestoreAssignments(serverApiMap, firestoreCloudMap)
+          : apiMap;
+        if (Object.keys(nextMerged).length > 0) {
+          cloudMap = nextMerged;
           try {
             window.localStorage.setItem(
               PUBLIC_ASSIGNMENTS_CACHE_KEY,
-              JSON.stringify(apiMap)
+              JSON.stringify(nextMerged)
             );
           } catch {}
           mergePublicAssignments();
@@ -787,20 +784,25 @@ export default function App() {
             if (snapshot.empty && snapshot.metadata?.fromCache && Object.keys(cloudMap).length > 0) {
               return;
             }
-            const nextCloud: Record<string, SectionAssignmentRecord> = {};
+            const nextCloud: Record<string, SectionAssignmentWithSync> = {};
             snapshot.forEach((docSnap) => {
-              const data = docSnap.data() as SectionAssignmentRecord;
+              const data = docSnap.data() as SectionAssignmentWithSync;
               if (data && data.slotId) {
                 nextCloud[data.slotId] = data;
               }
             });
             if (Object.keys(nextCloud).length > 0 || !snapshot.metadata?.fromCache) {
               firestoreSynced = true;
-              cloudMap = nextCloud;
+              firestoreCloudMap = nextCloud;
+              const nextMerged = mergeServerAndFirestoreAssignments(
+                serverApiMap,
+                firestoreCloudMap
+              );
+              cloudMap = nextMerged;
               try {
                 window.localStorage.setItem(
                   PUBLIC_ASSIGNMENTS_CACHE_KEY,
-                  JSON.stringify(nextCloud)
+                  JSON.stringify(nextMerged)
                 );
               } catch {}
               mergePublicAssignments();
@@ -1627,7 +1629,14 @@ const LandingPageContent: React.FC<LandingPageContentProps> = ({
   );
 
   const visibleSections = useMemo(() => {
-    const resolved = resolvePageSections(ve.activePageSections);
+    const removedSectionIds = new Set([
+      'what-members-receive',
+      'student-testimonials',
+      'final-cta',
+    ]);
+    const resolved = resolvePageSections(ve.activePageSections).filter(
+      (sec) => !removedSectionIds.has(sec.sectionId)
+    );
     return isActivelyEditing
       ? resolved
       : resolved.filter((sec) => sec.visible !== false);
@@ -1651,19 +1660,6 @@ const LandingPageContent: React.FC<LandingPageContentProps> = ({
   );
 
   // Dynamic multi-asset proof items added in the Admin Dashboard
-  const dynamicFeedbackRecords = useMemo(
-    () =>
-      Object.values(activeAssignments)
-        .filter(
-          (rec) =>
-            rec.slotId.startsWith('proof-feedback-extra-') &&
-            rec.visible &&
-            rec.assignedAssetId &&
-            rec.secureUrl
-        )
-        .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)),
-    [activeAssignments]
-  );
 
   const dynamicCreationRecords = useMemo(
     () =>
@@ -1707,40 +1703,6 @@ const LandingPageContent: React.FC<LandingPageContentProps> = ({
     [activeAssignments]
   );
 
-  const liveProofCounts = useMemo(() => {
-    const isLive = (slotId: string) => {
-      const rec = activeAssignments[slotId];
-      return Boolean(
-        rec && rec.visible !== false && rec.assignedAssetId && rec.secureUrl
-      );
-    };
-    const creations =
-      [
-        'student-creation-1',
-        'student-creation-2',
-        'student-creation-3',
-        'student-creation-4',
-      ].filter(isLive).length + dynamicStudentCreationRecords.length;
-    const testimonials =
-      [
-        'proof-feedback-1',
-        'proof-feedback-2',
-        'proof-experience-1',
-        'proof-experience-2',
-      ].filter(isLive).length + dynamicFeedbackRecords.length;
-    const telegram =
-      [
-        'proof-telegram-screenshot-1',
-        'proof-telegram-screenshot-2',
-        'proof-telegram-screenshot-3',
-      ].filter(isLive).length + dynamicScreenshotRecords.length;
-    return { creations, testimonials, telegram };
-  }, [
-    activeAssignments,
-    dynamicStudentCreationRecords.length,
-    dynamicFeedbackRecords.length,
-    dynamicScreenshotRecords.length,
-  ]);
 
   const syncedFaqItems = useMemo(
     () =>
@@ -2143,163 +2105,128 @@ const LandingPageContent: React.FC<LandingPageContentProps> = ({
 
       case 'student-creations':
         return (
-          <Suspense
-            fallback={
-              <section
-                id="student-creations"
-                data-section-id="student-creations"
-                aria-busy="true"
-                className="min-h-[520px] bg-[#141625] border-b border-white/10"
+          <div className="cv-auto">
+            <Suspense
+              fallback={
+                <section
+                  id="student-creations"
+                  data-section-id="student-creations"
+                  aria-busy="true"
+                  className="min-h-[520px] bg-[#141625] border-b border-white/10"
+                />
+              }
+            >
+              <StudentCreationsSection
+                assignments={activeAssignments}
+                dynamicStudentCreationRecords={dynamicStudentCreationRecords}
+                copy={landingCopy.studentCreations}
+                sectionConfig={sec}
+                topBlocks={topBlocks}
+                bottomBlocks={bottomBlocks}
+                whatsAppUrl={whatsAppUrl}
+                offer={heroOffer}
+                deadlineMs={visitorExpiryTimestampMs}
+                serverClockOffsetMs={serverClockOffsetMs}
+                onOpenRecoveryModal={handleOpenRecoveryModal}
               />
-            }
-          >
-            <StudentCreationsSection
-              assignments={activeAssignments}
-              dynamicStudentCreationRecords={dynamicStudentCreationRecords}
-              copy={landingCopy.studentCreations}
-              sectionConfig={sec}
-              topBlocks={topBlocks}
-              bottomBlocks={bottomBlocks}
-              whatsAppUrl={whatsAppUrl}
-              offer={heroOffer}
-              deadlineMs={visitorExpiryTimestampMs}
-              serverClockOffsetMs={serverClockOffsetMs}
-              onOpenRecoveryModal={handleOpenRecoveryModal}
-            />
-          </Suspense>
+            </Suspense>
+          </div>
         );
 
       case 'student-testimonials':
-        return (
-          <Suspense
-            fallback={
-              <section
-                id="student-testimonials"
-                data-section-id="student-testimonials"
-                aria-busy="true"
-                className="min-h-[520px] bg-white border-b border-[#151515]/10"
-              />
-            }
-          >
-            <StudentTestimonialsSection
-              assignments={activeAssignments}
-              dynamicFeedbackRecords={dynamicFeedbackRecords}
-              copy={landingCopy.proof.studentFeedback}
-              sectionConfig={sec}
-              topBlocks={topBlocks}
-              bottomBlocks={bottomBlocks}
-              whatsAppUrl={whatsAppUrl}
-              offer={heroOffer}
-              deadlineMs={visitorExpiryTimestampMs}
-              serverClockOffsetMs={serverClockOffsetMs}
-              onOpenRecoveryModal={handleOpenRecoveryModal}
-            />
-          </Suspense>
-        );
+        return null;
 
       case 'telegram-community-proof':
         return (
-          <Suspense
-            fallback={
-              <section
-                id="telegram-community-proof"
-                data-section-id="telegram-community-proof"
-                aria-busy="true"
-                className="min-h-[540px] bg-[#F4F4EF] border-b border-[#151515]/10"
+          <div className="cv-auto">
+            <Suspense
+              fallback={
+                <section
+                  id="telegram-community-proof"
+                  data-section-id="telegram-community-proof"
+                  aria-busy="true"
+                  className="min-h-[540px] bg-[#F4F4EF] border-b border-[#151515]/10"
+                />
+              }
+            >
+              <TelegramCommunityProofSection
+                assignments={activeAssignments}
+                dynamicScreenshotRecords={dynamicScreenshotRecords}
+                copy={landingCopy.proof.telegramScreenshots}
+                sectionConfig={sec}
+                topBlocks={topBlocks}
+                bottomBlocks={bottomBlocks}
+                whatsAppUrl={whatsAppUrl}
+                offer={heroOffer}
+                deadlineMs={visitorExpiryTimestampMs}
+                serverClockOffsetMs={serverClockOffsetMs}
+                onOpenRecoveryModal={handleOpenRecoveryModal}
               />
-            }
-          >
-            <TelegramCommunityProofSection
-              assignments={activeAssignments}
-              dynamicScreenshotRecords={dynamicScreenshotRecords}
-              copy={landingCopy.proof.telegramScreenshots}
-              sectionConfig={sec}
-              topBlocks={topBlocks}
-              bottomBlocks={bottomBlocks}
-              whatsAppUrl={whatsAppUrl}
-              offer={heroOffer}
-              deadlineMs={visitorExpiryTimestampMs}
-              serverClockOffsetMs={serverClockOffsetMs}
-              onOpenRecoveryModal={handleOpenRecoveryModal}
-            />
-          </Suspense>
+            </Suspense>
+          </div>
         );
 
       case 'who-its-for':
         return (
-          <Suspense
-            fallback={
-              <section
-                id="who-its-for"
-                data-section-id="who-its-for"
-                aria-busy="true"
-                className="min-h-[460px] bg-[#101323] border-b border-[#F5F6F8]/10"
+          <div className="cv-auto">
+            <Suspense
+              fallback={
+                <section
+                  id="before-you-join"
+                  data-section-id="before-you-join"
+                  aria-busy="true"
+                  className="min-h-[420px] bg-white border-b border-[#151515]/10"
+                />
+              }
+            >
+              <BeforeYouJoinSection
+                copy={landingCopy.beforeYouJoin}
+                whatsAppUrl={whatsAppUrl}
               />
-            }
-          >
-            <WhoItsForSection
-              whatsAppUrl={whatsAppUrl}
-              copy={landingCopy.whoItsFor}
-              sectionConfig={sec}
-              topBlocks={topBlocks}
-              bottomBlocks={bottomBlocks}
-              offer={heroOffer}
-              deadlineMs={visitorExpiryTimestampMs}
-              serverClockOffsetMs={serverClockOffsetMs}
-              onOpenRecoveryModal={handleOpenRecoveryModal}
-            />
-          </Suspense>
+            </Suspense>
+          </div>
         );
 
       case 'what-members-receive':
-        return (
-          <Suspense
-            fallback={
-              <section
-                id="what-members-receive"
-                data-section-id="what-members-receive"
-                aria-busy="true"
-                className="min-h-[560px] bg-[#0C0E1B] border-b border-white/10"
-              />
-            }
-          >
-            <WhatMembersReceiveSection
-              copy={landingCopy.pricing}
-              sectionConfig={sec}
-              topBlocks={topBlocks}
-              bottomBlocks={bottomBlocks}
-              whatsAppUrl={whatsAppUrl}
-              offer={heroOffer}
-              deadlineMs={visitorExpiryTimestampMs}
-              serverClockOffsetMs={serverClockOffsetMs}
-              onOpenRecoveryModal={handleOpenRecoveryModal}
-            />
-          </Suspense>
-        );
+        return null;
 
       case 'pricing-and-offer':
         return (
-          <Suspense
-            fallback={
-              <section
-                id="pricing-and-offer"
-                data-section-id="pricing-and-offer"
-                aria-busy="true"
-                className="min-h-[600px] bg-[#101114] border-b border-white/10"
+          <div className="cv-auto">
+            <Suspense
+              fallback={
+                <section
+                  id="pricing-and-offer"
+                  data-section-id="pricing-and-offer"
+                  aria-busy="true"
+                  className="min-h-[600px] bg-[#F5F5F0] border-b border-[#151515]/10"
+                />
+              }
+            >
+              <PricingSection
+                offer={heroOffer}
+                deadlineMs={visitorExpiryTimestampMs}
+                serverClockOffsetMs={serverClockOffsetMs}
+                onOpenRecoveryModal={handleOpenRecoveryModal}
+                copy={landingCopy.pricing}
+                sectionConfig={sec}
+                topBlocks={topBlocks}
+                bottomBlocks={bottomBlocks}
               />
-            }
-          >
-            <PricingSection
-              offer={heroOffer}
-              deadlineMs={visitorExpiryTimestampMs}
-              serverClockOffsetMs={serverClockOffsetMs}
-              onOpenRecoveryModal={handleOpenRecoveryModal}
-              copy={landingCopy.pricing}
-              sectionConfig={sec}
-              topBlocks={topBlocks}
-              bottomBlocks={bottomBlocks}
-            />
-          </Suspense>
+            </Suspense>
+            <Suspense
+              fallback={
+                <section
+                  id="bonus-live-classes"
+                  data-section-id="bonus-live-classes"
+                  aria-busy="true"
+                  className="min-h-[360px] bg-[#0C0E1B] border-b border-white/10"
+                />
+              }
+            >
+              <BonusLiveClassesSection />
+            </Suspense>
+          </div>
         );
 
       case 'faq':
@@ -2309,7 +2236,7 @@ const LandingPageContent: React.FC<LandingPageContentProps> = ({
             data-section-id="faq"
             data-palette-custom={isPaletteCustom ? 'true' : undefined}
             style={paletteStyle as React.CSSProperties | undefined}
-            className={`scroll-mt-16 sm:scroll-mt-20 py-16 sm:py-24 bg-[#101323] border-b border-[#F5F6F8]/10 ${paddingClass}`}
+            className={`cv-auto scroll-mt-16 sm:scroll-mt-20 py-16 sm:py-24 bg-[#101323] border-b border-[#F5F6F8]/10 ${paddingClass}`}
           >
             {topBlocks && (
               <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mb-8 sm:mb-10">
@@ -2393,198 +2320,8 @@ const LandingPageContent: React.FC<LandingPageContentProps> = ({
           </section>
         );
 
-      case 'final-cta': {
-        const hasFinalLeftCopy =
-          (!hidden.has('kicker') &&
-            landingCopy.finalCta.kicker.trim().length > 0) ||
-          (!hidden.has('headline') &&
-            landingCopy.finalCta.headline.trim().length > 0) ||
-          (!hidden.has('subheadline') &&
-            landingCopy.finalCta.subheadline.trim().length > 0);
-        const hasLiveProofSummary =
-          !hidden.has('proofSummary') &&
-          (liveProofCounts.creations > 0 ||
-            liveProofCounts.testimonials > 0 ||
-            liveProofCounts.telegram > 0);
-        const showLeftCol = isActivelyEditing
-          ? !hidden.has('kicker') ||
-            !hidden.has('headline') ||
-            !hidden.has('subheadline') ||
-            !hidden.has('proofSummary')
-          : hasFinalLeftCopy || hasLiveProofSummary;
-        const hasFinalCtaBtn =
-          isActivelyEditing || landingCopy.finalCta.ctaLabel.trim().length > 0;
-        const hasFinalBelowNote =
-          isActivelyEditing ||
-          landingCopy.finalCta.belowCtaTemplate.trim().length > 0;
-        const showRightCol =
-          !hidden.has('cta') && (hasFinalCtaBtn || hasFinalBelowNote);
-        return (
-          <section
-            id="final-cta"
-            data-section-id="final-cta"
-            data-palette-custom={isPaletteCustom ? 'true' : undefined}
-            style={paletteStyle as React.CSSProperties | undefined}
-            className={`scroll-mt-16 sm:scroll-mt-20 py-16 sm:py-24 bg-[#101323] ${paddingClass}`}
-          >
-            {topBlocks && (
-              <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mb-8 sm:mb-10">
-                {topBlocks}
-              </div>
-            )}
-            <div className="mx-auto max-w-5xl px-5 sm:px-8 lg:px-10">
-              <div className="rounded-3xl bg-[#161A2E] border border-[#C8F542]/40 px-6 py-10 sm:px-12 sm:py-14 lg:px-16 lg:py-16 shadow-2xl">
-                <div className="mx-auto max-w-2xl text-center flex flex-col items-center">
-                  {showLeftCol && (
-                    <div className="w-full">
-                      <EditorialSalesText
-                        kicker={
-                          !hidden.has('kicker')
-                            ? landingCopy.finalCta.kicker
-                            : undefined
-                        }
-                        headline={
-                          !hidden.has('headline')
-                            ? landingCopy.finalCta.headline
-                            : undefined
-                        }
-                        headlineEmphasis={
-                          FINAL_CTA_EDITORIAL_PRESET.headlineEmphasis
-                        }
-                        paragraphs={
-                          !hidden.has('subheadline')
-                            ? isActivelyEditing
-                              ? landingCopy.finalCta.subheadline
-                              : landingCopy.finalCta.subheadline
-                                  .replace(/\{PRICE\}/g, 'today')
-                                  .replace(/₦2,000/g, 'early access')
-                            : undefined
-                        }
-                        emphasisRules={FINAL_CTA_EDITORIAL_PRESET.emphasisRules}
-                        curatedOverrides={
-                          FINAL_CTA_EDITORIAL_PRESET.curatedOverrides
-                        }
-                        theme="dark"
-                        scale="section"
-                        statementSize="lg"
-                        align="center"
-                        idPrefix="final-cta-copy"
-                        editableFields={{
-                          kickerKey: !hidden.has('kicker')
-                            ? 'final_cta_kicker'
-                            : undefined,
-                          headlineKey: !hidden.has('headline')
-                            ? 'final_cta_headline'
-                            : undefined,
-                          paragraphKeys: !hidden.has('subheadline')
-                            ? ['final_cta_subheadline']
-                            : undefined,
-                          sectionId: sec.sectionId,
-                        }}
-                      />
-
-                      {hasLiveProofSummary && (
-                        <div className="mt-7 pt-5 border-t border-white/10 flex flex-wrap justify-center gap-x-6 gap-y-2 text-xs font-mono-num text-[#C8F542]">
-                          {liveProofCounts.creations > 0 && (
-                            <a
-                              href="#student-creations"
-                              className="hover:underline"
-                            >
-                              {liveProofCounts.creations} Live Student{' '}
-                              {liveProofCounts.creations === 1
-                                ? 'Creation'
-                                : 'Creations'}
-                            </a>
-                          )}
-                          {liveProofCounts.testimonials > 0 && (
-                            <a
-                              href="#student-testimonials"
-                              className="hover:underline"
-                            >
-                              {liveProofCounts.testimonials} Published{' '}
-                              {liveProofCounts.testimonials === 1
-                                ? 'Testimonial'
-                                : 'Testimonials'}
-                            </a>
-                          )}
-                          {liveProofCounts.telegram > 0 && (
-                            <a
-                              href="#telegram-community-proof"
-                              className="hover:underline"
-                            >
-                              {liveProofCounts.telegram} Telegram{' '}
-                              {liveProofCounts.telegram === 1
-                                ? 'Capture'
-                                : 'Captures'}
-                            </a>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {showRightCol && (
-                    <div className="mt-8 w-full max-w-sm mx-auto flex flex-col items-center gap-3">
-                      {hasFinalCtaBtn && (
-                        <a
-                          id="final-whatsapp-cta"
-                          href={whatsAppUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => {
-                            if (isActivelyEditing) e.preventDefault();
-                          }}
-                          className="flex w-full items-center justify-center gap-2.5 min-h-[54px] rounded-xl bg-[#C8F542] px-6 py-4 text-sm sm:text-base font-extrabold text-[#101323] hover:bg-[#d4f862] transition-colors cursor-pointer shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542] whitespace-nowrap"
-                        >
-                          <MessageSquare
-                            className="w-4 h-4 shrink-0"
-                            aria-hidden="true"
-                          />
-                          <EditableRichText
-                            fieldKey="final_cta_button"
-                            value={landingCopy.finalCta.ctaLabel}
-                            as="span"
-                            label="Final CTA Button Label"
-                            multiline={false}
-                            insideInteractive
-                          />
-                          <ArrowUpRight
-                            className="w-4 h-4 shrink-0"
-                            aria-hidden="true"
-                          />
-                        </a>
-                      )}
-                      <EditableRichText
-                        fieldKey="final_cta_below_note"
-                        value={landingCopy.finalCta.belowCtaTemplate}
-                        as="p"
-                        label="Final CTA Reassurance Note"
-                        multiline={false}
-                        className="text-center text-xs font-mono-num text-[#9BA3B8]"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                <InlineBlocksAnchor
-                  section={sec}
-                  afterElementId="final-cta-after-card"
-                  whatsAppUrl={whatsAppUrl}
-                  offer={heroOffer}
-                  deadlineMs={visitorExpiryTimestampMs}
-                  serverClockOffsetMs={serverClockOffsetMs}
-                  onOpenRecoveryModal={handleOpenRecoveryModal}
-                />
-              </div>
-            </div>
-            {bottomBlocks && (
-              <div className="mx-auto max-w-6xl px-5 sm:px-8 lg:px-10 mt-10 sm:mt-12">
-                {bottomBlocks}
-              </div>
-            )}
-          </section>
-        );
-      }
+      case 'final-cta':
+        return null;
 
       default:
         return null;

@@ -127,6 +127,7 @@ const StripVideoCard: React.FC<StripVideoCardProps> = ({
   onOpenLightbox,
 }) => {
   const [failed, setFailed] = useState(false);
+  const [naturalRatioCss, setNaturalRatioCss] = useState<string>('16 / 9');
   const isVideo = item.resourceType === 'video';
   const optimizedUrl = useMemo(
     () =>
@@ -172,7 +173,12 @@ const StripVideoCard: React.FC<StripVideoCardProps> = ({
         })
       }
       aria-label={`Open ${item.title || 'AI Showcase Clip'} in full viewer`}
-      className="group relative block text-left overflow-hidden rounded-2xl aspect-[16/10] sm:aspect-[16/9] w-[76vw] sm:w-[330px] lg:w-[380px] shrink-0 mr-4 sm:mr-5 lg:mr-6 bg-[#121622] border border-[#151515]/10 shadow-sm hover:shadow-md transition-shadow cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#151515]"
+      style={isVideo ? { aspectRatio: naturalRatioCss } : undefined}
+      className={`group relative block text-left overflow-hidden rounded-2xl ${
+        isVideo
+          ? 'h-[230px] sm:h-[260px] lg:h-[285px] w-auto shrink-0'
+          : 'h-[230px] sm:h-[260px] lg:h-[285px] w-auto min-w-[140px] max-w-[82vw] shrink-0'
+      } mr-4 sm:mr-5 lg:mr-6 bg-[#121622] border border-[#151515]/10 shadow-sm hover:shadow-md transition-shadow cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#151515]`}
     >
       {!failed && optimizedUrl ? (
         isVideo ? (
@@ -190,6 +196,7 @@ const StripVideoCard: React.FC<StripVideoCardProps> = ({
             rootMargin="40px 20px 40px 20px"
             className="absolute inset-0 h-full w-full"
             mediaClassName="h-full w-full object-cover"
+            onNaturalRatio={(css) => setNaturalRatioCss(css)}
             onError={() => setFailed(true)}
           />
         ) : (
@@ -198,13 +205,11 @@ const StripVideoCard: React.FC<StripVideoCardProps> = ({
             srcSet={responsiveImage?.srcSet}
             sizes={responsiveImage?.sizes}
             alt={item.title || 'AI Showcase Visual'}
-            width={800}
-            height={450}
             referrerPolicy="no-referrer"
             loading="lazy"
             decoding="async"
             onError={() => setFailed(true)}
-            className="absolute inset-0 h-full w-full object-cover"
+            className="block h-full w-auto max-w-none"
           />
         )
       ) : (
@@ -462,12 +467,11 @@ const StandaloneMediaBlock: React.FC<{
     url,
     explicitAspectRatio: mediaMeta?.aspectRatio,
     customAspect: mediaMeta?.customAspect,
-    fallbackAspectRatio:
-      block.aspectRatio && block.aspectRatio !== 'auto'
+    fallbackAspectRatio: isVideo
+      ? block.aspectRatio && block.aspectRatio !== 'auto'
         ? block.aspectRatio
-        : isVideo
-          ? '16:9'
-          : 'auto',
+        : '16:9'
+      : 'auto',
     explicitObjectFit: mediaMeta?.objectFit,
     fallbackObjectFit: isVideo ? 'cover' : 'contain',
   });
@@ -690,12 +694,11 @@ const Section2AttachedVisual: React.FC<Section2AttachedVisualProps> = ({
     url,
     explicitAspectRatio: mediaMeta?.aspectRatio,
     customAspect: mediaMeta?.customAspect,
-    fallbackAspectRatio:
-      attached.aspectRatio && attached.aspectRatio !== 'auto'
+    fallbackAspectRatio: isVideo
+      ? attached.aspectRatio && attached.aspectRatio !== 'auto'
         ? attached.aspectRatio
-        : isVideo
-          ? '16:9'
-          : 'auto',
+        : '16:9'
+      : 'auto',
     explicitObjectFit: mediaMeta?.objectFit || attached.objectFit,
     fallbackObjectFit: isVideo ? 'cover' : 'contain',
   });

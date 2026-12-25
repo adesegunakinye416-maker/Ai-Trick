@@ -405,6 +405,7 @@ export const WebsiteMediaManager: React.FC<WebsiteMediaManagerProps> = ({
       problem: 0,
       solution: 0,
       proof: 0,
+      bonus: 0,
     };
 
     allSlots.forEach((slot) => {

@@ -1,7 +1,7 @@
 import type {
   SectionAssignmentRecord,
   SectionSlotDefinition,
-} from './mediaLibrary';
+} from './mediaLibrary.ts';
 
 export const PRIMARY_COMPARISON_SLOT_ID = 'introducing-archive-image-1';
 export const LEGACY_COMPARISON_AFTER_SLOT_ID = 'introducing-archive-image-2';

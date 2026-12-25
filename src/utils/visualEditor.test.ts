@@ -7,10 +7,12 @@ import {
   extractSelectionInlineSizePx,
   getReadableHighlightTextColor,
   insertInlineMediaTokenAtCursor,
+  isInlineMediaRenderable,
   parseRichInlineTokens,
   pushHistoryState,
   redoHistoryState,
   removeInlineMediaToken,
+  resolveRichTextSegmentText,
   sanitizeVisualEditorMeta,
   sanitizeVisualText,
   splitParagraphAtOffset,
@@ -250,3 +252,98 @@ test('splitTextAtCursorForMedia, insertInlineMediaTokenAtCursor, removeInlineMed
   assert.equal(cleanMeta.mediaSettings.bad_inline, undefined);
 });
 
+test('isInlineMediaRenderable and resolveRichTextSegmentText preserve line breaks when inline media is missing or hidden', () => {
+  assert.equal(isInlineMediaRenderable(undefined, false), false);
+  assert.equal(isInlineMediaRenderable(undefined, true), true);
+  assert.equal(
+    isInlineMediaRenderable({ inlineMediaUrl: 'https://example.com/a.jpg', hidden: true }, false),
+    false
+  );
+  assert.equal(
+    isInlineMediaRenderable({ inlineMediaUrl: 'https://example.com/a.jpg' }, false),
+    true
+  );
+
+  const tokens = parseRichInlineTokens(
+    'what you can do with it.\n{media:inl_missing}\nSo, I started putting these discoveries together.'
+  );
+
+  // When media is missing/hidden, keep a single line break so sentences never glue together
+  const hiddenOut = tokens
+    .map((t, i) => (t.mediaKey ? '' : resolveRichTextSegmentText(tokens, i, () => false)))
+    .join('');
+  assert.equal(
+    hiddenOut,
+    'what you can do with it.\nSo, I started putting these discoveries together.'
+  );
+
+  // When media is visible, strip both surrounding newlines so block media sits cleanly on its own line
+  const visibleOut = tokens.map((t, i) =>
+    t.mediaKey ? '[MEDIA]' : resolveRichTextSegmentText(tokens, i, () => true)
+  );
+  assert.deepEqual(visibleOut, [
+    'what you can do with it.',
+    '[MEDIA]',
+    'So, I started putting these discoveries together.',
+  ]);
+
+  // Leading and trailing missing media tokens should not leave dangling newlines
+  const leadTokens = parseRichInlineTokens('{media:inl_missing}\nStart line.');
+  assert.equal(
+    leadTokens.map((t, i) => (t.mediaKey ? '' : resolveRichTextSegmentText(leadTokens, i, () => false))).join(''),
+    'Start line.'
+  );
+  const trailTokens = parseRichInlineTokens('End line.\n{media:inl_missing}');
+  assert.equal(
+    trailTokens.map((t, i) => (t.mediaKey ? '' : resolveRichTextSegmentText(trailTokens, i, () => false))).join(''),
+    'End line.'
+  );
+});
+
+test('parseRichInlineTokens preserves {media:KEY} with underscores inside italic, underline, bold, and {size:NN} wrappers', () => {
+  const tokens = parseRichInlineTokens(
+    "_{size:18}I want you to understand something.{media:inl_my1fmnny_vsij}Look at the proof.{media:inl_my1f3zgw_si1t}And then decide.{/size}_"
+  );
+
+  assert.deepEqual(tokens, [
+    {
+      text: 'I want you to understand something.',
+      italic: true,
+      fontSizePx: 18,
+    },
+    { text: '', mediaKey: 'inl_my1fmnny_vsij' },
+    {
+      text: 'Look at the proof.',
+      italic: true,
+      fontSizePx: 18,
+    },
+    { text: '', mediaKey: 'inl_my1f3zgw_si1t' },
+    {
+      text: 'And then decide.',
+      italic: true,
+      fontSizePx: 18,
+    },
+  ]);
+
+  const underlineTokens = parseRichInlineTokens(
+    '__Before {media:inl_abc_123} after__'
+  );
+  assert.deepEqual(underlineTokens, [
+    { text: 'Before ', underline: true },
+    { text: '', mediaKey: 'inl_abc_123' },
+    { text: ' after', underline: true },
+  ]);
+
+  const italicWithUnderline = parseRichInlineTokens(
+    '_Start __mid {media:inl_x_y}__ end_'
+  );
+  assert.deepEqual(italicWithUnderline, [
+    { text: 'Start ', italic: true },
+    { text: 'mid ', italic: true, underline: true },
+    { text: '', mediaKey: 'inl_x_y' },
+    { text: ' end', italic: true },
+  ]);
+
+  const unclosed = parseRichInlineTokens('snake_case stays literal');
+  assert.deepEqual(unclosed, [{ text: 'snake_case stays literal' }]);
+});

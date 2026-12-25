@@ -29,7 +29,12 @@ import {
 import {
   MAX_BEFORE_AFTER_COPY_PAIRS,
   type BeforeAfterCopyConfig,
-} from './beforeAfterPairs';
+} from './beforeAfterPairs.ts';
+import {
+  BEFORE_YOU_JOIN_COPY,
+  type BeforeYouJoinForItem,
+  type BeforeYouJoinNotForItem,
+} from '../data/editorialOfferSections.ts';
 
 export const LANDING_COPY_STORAGE_KEY = 'weekly_ai_tools_landing_copy_v1';
 export const LANDING_COPY_UPDATED_EVENT = 'weekly-ai-tools-landing-copy-updated';
@@ -1207,6 +1212,101 @@ export const LANDING_COPY_FIELDS: LandingCopyFieldDefinition[] = [
     defaultValue: 'GET ACCESS NOW',
   },
 
+  // Before You Join — Honest Check (For You / Not For You) + CTA
+  {
+    key: 'before_you_join_eyebrow',
+    sectionId: 'pricing',
+    groupLabel: 'Before You Join — Header & CTA',
+    label: 'Eyebrow Label',
+    defaultValue: BEFORE_YOU_JOIN_COPY.eyebrow,
+  },
+  {
+    key: 'before_you_join_headline',
+    sectionId: 'pricing',
+    groupLabel: 'Before You Join — Header & CTA',
+    label: 'Main Headline',
+    defaultValue: BEFORE_YOU_JOIN_COPY.headline,
+  },
+  {
+    key: 'before_you_join_closing',
+    sectionId: 'pricing',
+    groupLabel: 'Before You Join — Header & CTA',
+    label: 'Closing Message',
+    multiline: true,
+    defaultValue: BEFORE_YOU_JOIN_COPY.closingMessage,
+  },
+  {
+    key: 'before_you_join_cta_label',
+    sectionId: 'pricing',
+    groupLabel: 'Before You Join — Header & CTA',
+    label: 'CTA Button Label',
+    defaultValue: "I'M INTERESTED",
+  },
+  {
+    key: 'before_you_join_for_heading',
+    sectionId: 'pricing',
+    groupLabel: 'Before You Join — Who It Is For',
+    label: 'Column Heading',
+    defaultValue: BEFORE_YOU_JOIN_COPY.forYouHeading,
+  },
+  {
+    key: 'before_you_join_for_intro',
+    sectionId: 'pricing',
+    groupLabel: 'Before You Join — Who It Is For',
+    label: 'Column Introduction',
+    multiline: true,
+    defaultValue: BEFORE_YOU_JOIN_COPY.forYouIntro,
+  },
+  ...BEFORE_YOU_JOIN_COPY.forYouItems.flatMap((item, idx) => [
+    {
+      key: `before_you_join_for_${idx + 1}_title`,
+      sectionId: 'pricing' as const,
+      groupLabel: 'Before You Join — Who It Is For',
+      label: `Item ${item.number} Title`,
+      defaultValue: item.title,
+    },
+    {
+      key: `before_you_join_for_${idx + 1}_desc`,
+      sectionId: 'pricing' as const,
+      groupLabel: 'Before You Join — Who It Is For',
+      label: `Item ${item.number} Description`,
+      multiline: true,
+      defaultValue: item.explanation,
+    },
+  ]),
+  {
+    key: 'before_you_join_not_heading',
+    sectionId: 'pricing',
+    groupLabel: 'Before You Join — Who It Is Not For',
+    label: 'Column Heading',
+    defaultValue: BEFORE_YOU_JOIN_COPY.notForYouHeading,
+  },
+  {
+    key: 'before_you_join_not_intro',
+    sectionId: 'pricing',
+    groupLabel: 'Before You Join — Who It Is Not For',
+    label: 'Column Introduction',
+    multiline: true,
+    defaultValue: BEFORE_YOU_JOIN_COPY.notForYouIntro,
+  },
+  ...BEFORE_YOU_JOIN_COPY.notForYouItems.flatMap((item, idx) => [
+    {
+      key: `before_you_join_not_${idx + 1}_title`,
+      sectionId: 'pricing' as const,
+      groupLabel: 'Before You Join — Who It Is Not For',
+      label: `Item ${idx + 1} Title`,
+      defaultValue: item.title,
+    },
+    {
+      key: `before_you_join_not_${idx + 1}_note`,
+      sectionId: 'pricing' as const,
+      groupLabel: 'Before You Join — Who It Is Not For',
+      label: `Item ${idx + 1} Note`,
+      multiline: true,
+      defaultValue: item.note,
+    },
+  ]),
+
   // =========================================================================
   // SECTION 5: FREQUENTLY ASKED QUESTIONS
   // =========================================================================
@@ -1604,6 +1704,18 @@ export interface ResolvedLandingCopy {
     honestNote: string;
     ctaLabel: string;
   };
+  beforeYouJoin: {
+    eyebrow: string;
+    headline: string;
+    forYouHeading: string;
+    forYouIntro: string;
+    forYouItems: BeforeYouJoinForItem[];
+    notForYouHeading: string;
+    notForYouIntro: string;
+    notForYouItems: BeforeYouJoinNotForItem[];
+    closingMessage: string;
+    ctaLabel: string;
+  };
   footer: {
     brandName: string;
     descriptionTemplate: string;
@@ -1888,6 +2000,26 @@ export function resolveLandingCopy(
       honestNoteTitle: t('who_for_honest_title'),
       honestNote: t('who_for_honest_note'),
       ctaLabel: t('who_for_cta_label'),
+    },
+    beforeYouJoin: {
+      eyebrow: t('before_you_join_eyebrow'),
+      headline: t('before_you_join_headline'),
+      forYouHeading: t('before_you_join_for_heading'),
+      forYouIntro: t('before_you_join_for_intro'),
+      forYouItems: BEFORE_YOU_JOIN_COPY.forYouItems.map((item, idx) => ({
+        number: item.number,
+        title: t(`before_you_join_for_${idx + 1}_title`),
+        explanation: t(`before_you_join_for_${idx + 1}_desc`),
+      })),
+      notForYouHeading: t('before_you_join_not_heading'),
+      notForYouIntro: t('before_you_join_not_intro'),
+      notForYouItems: BEFORE_YOU_JOIN_COPY.notForYouItems.map((item, idx) => ({
+        id: item.id,
+        title: t(`before_you_join_not_${idx + 1}_title`),
+        note: t(`before_you_join_not_${idx + 1}_note`),
+      })),
+      closingMessage: t('before_you_join_closing'),
+      ctaLabel: t('before_you_join_cta_label'),
     },
     footer: {
       brandName: t('footer_brand_name'),

@@ -442,3 +442,7 @@ section[data-palette-custom="true"] .hero-edge-blur-right {
   background-color: var(--pb-bg) !important;
 }
 
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 900px;
+}

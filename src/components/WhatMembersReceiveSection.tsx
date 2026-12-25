@@ -1,12 +1,10 @@
 import React from 'react';
 import {
-  Check,
   Clapperboard,
   Compass,
   Film,
   Image as ImageIcon,
   Megaphone,
-  Send,
   SlidersHorizontal,
 } from 'lucide-react';
 import { useOptionalVisualEditor } from '../context/VisualEditorContext';
@@ -88,15 +86,6 @@ export const WhatMembersReceiveSection: React.FC<WhatMembersReceiveSectionProps>
         benefit.title.trim().length > 0 ||
         benefit.description.trim().length > 0
     );
-    const hasTelegramEyebrow =
-      isActivelyEditing || copy.telegramEyebrow.trim().length > 0;
-    const hasTelegramLeft =
-      hasTelegramEyebrow ||
-      copy.telegramHeading.trim().length > 0 ||
-      copy.telegramDescription.trim().length > 0;
-    const visibleTelegramHighlights = copy.telegramHighlights
-      .map((item, idx) => ({ item, idx }))
-      .filter(({ item }) => isActivelyEditing || item.trim().length > 0);
 
     return (
       <section
@@ -194,92 +183,6 @@ export const WhatMembersReceiveSection: React.FC<WhatMembersReceiveSectionProps>
             serverClockOffsetMs={serverClockOffsetMs}
             onOpenRecoveryModal={onOpenRecoveryModal}
           />
-
-          {/* Telegram Delivery Architecture Panel */}
-          {!hidden.has('telegramPanel') &&
-            (hasTelegramLeft || visibleTelegramHighlights.length > 0) && (
-              <div
-                id="telegram-delivery-reassurance"
-                className="mt-14 sm:mt-16 rounded-[20px] bg-[#16171D] border border-white/10 p-6 sm:p-9 lg:p-11"
-              >
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-12 items-start">
-                  {hasTelegramLeft && (
-                    <div
-                      className={
-                        visibleTelegramHighlights.length > 0
-                          ? 'lg:col-span-7'
-                          : 'lg:col-span-12'
-                      }
-                    >
-                      {hasTelegramEyebrow && (
-                        <div className="flex items-center gap-2 text-xs font-mono-num font-semibold uppercase tracking-[0.18em] text-[#C8F542]">
-                          <Send
-                            className="w-3.5 h-3.5 shrink-0"
-                            aria-hidden="true"
-                          />
-                          <EditableRichText
-                            fieldKey="pricing_telegram_eyebrow"
-                            value={copy.telegramEyebrow}
-                            as="span"
-                            label="Telegram Delivery Eyebrow"
-                            multiline={false}
-                          />
-                        </div>
-                      )}
-
-                      <EditableRichText
-                        fieldKey="pricing_telegram_heading"
-                        value={copy.telegramHeading}
-                        as="h3"
-                        label="Telegram Delivery Heading"
-                        className="mt-3 text-2xl sm:text-3xl font-extrabold tracking-[-0.02em] text-white leading-[1.18]"
-                      />
-
-                      <EditableRichText
-                        fieldKey="pricing_telegram_description"
-                        value={copy.telegramDescription}
-                        as="p"
-                        label="Telegram Delivery Description"
-                        className="mt-3.5 text-sm sm:text-[15px] text-[#A5A5A5] leading-relaxed"
-                      />
-                    </div>
-                  )}
-
-                  {visibleTelegramHighlights.length > 0 && (
-                    <div
-                      className={
-                        hasTelegramLeft
-                          ? 'lg:col-span-5 border-t border-white/10 pt-6 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-10'
-                          : 'lg:col-span-12'
-                      }
-                    >
-                      <ul className="divide-y divide-white/10">
-                        {visibleTelegramHighlights.map(({ item, idx }) => (
-                          <li
-                            key={`tg-hl-${idx}`}
-                            className="py-3 first:pt-0 last:pb-0 flex items-start gap-3 text-sm text-white/90 leading-snug"
-                          >
-                            <Check
-                              className="w-4 h-4 text-[#C8F542] shrink-0 mt-0.5"
-                              aria-hidden="true"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <EditableRichText
-                                fieldKey={`pricing_telegram_highlight_${idx + 1}`}
-                                value={item}
-                                as="span"
-                                label={`Telegram Reassurance Bullet ${idx + 1}`}
-                                multiline={false}
-                              />
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
         </div>
         {bottomBlocks && (
           <div className="mx-auto max-w-6xl px-4 sm:px-8 lg:px-10 mt-10 sm:mt-12">

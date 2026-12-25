@@ -162,6 +162,8 @@ export interface VisualEditorContextValue {
   canRedo: boolean;
   isSavingDraft: boolean;
   isPublishing: boolean;
+  autoPublishState: 'idle' | 'saving' | 'saved' | 'error';
+  isWritingFocused: boolean;
   activeUploadsCount: number;
   failedUploadCount: number;
   statusNotice: VisualEditorStatusNotice | null;
@@ -392,10 +394,20 @@ export const VisualEditorProvider: React.FC<VisualEditorProviderProps> = ({
   const [hasSavedServerDraft, setHasSavedServerDraft] = useState(false);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
+  const [autoPublishState, setAutoPublishState] = useState<
+    'idle' | 'saving' | 'saved' | 'error'
+  >('idle');
+  const [autoPublishTick, setAutoPublishTick] = useState(0);
   const [activeUploadsCount, setActiveUploadsCount] = useState(0);
   const [failedUploadIds, setFailedUploadIds] = useState<string[]>([]);
   const [statusNotice, setStatusNotice] =
     useState<VisualEditorStatusNotice | null>(null);
+  const draftRevisionRef = useRef(0);
+  const lastPublishedRevisionRef = useRef(0);
+  const lastPublishedMediaHashRef = useRef('');
+  const publishInFlightRef = useRef(false);
+  const pendingRePublishRef = useRef(false);
+  const skipNextLiveSyncRef = useRef(false);
 
   const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
@@ -424,10 +436,14 @@ export const VisualEditorProvider: React.FC<VisualEditorProviderProps> = ({
 
   // Keep draft synchronized with liveSnapshot until the admin makes edits or loads a saved draft
   useEffect(() => {
-    if (!hasUnsavedChanges && !hasSavedServerDraft) {
+    if (skipNextLiveSyncRef.current) {
+      skipNextLiveSyncRef.current = false;
+      return;
+    }
+    if (!hasUnsavedChanges && !hasSavedServerDraft && !isEditMode) {
       setHistory(createHistoryStack(cloneSnapshot(liveSnapshot)));
     }
-  }, [liveSnapshot, hasUnsavedChanges, hasSavedServerDraft]);
+  }, [liveSnapshot, hasUnsavedChanges, hasSavedServerDraft, isEditMode]);
 
   // Monitor Firebase Auth ONLY if persisted Firebase session exists or admin session is active
   useEffect(() => {
@@ -674,6 +690,7 @@ export const VisualEditorProvider: React.FC<VisualEditorProviderProps> = ({
       updater: (prev: VisualEditorDraftSnapshot) => VisualEditorDraftSnapshot,
       pushUndo = true
     ) => {
+      draftRevisionRef.current += 1;
       setHistory((prevHistory) => {
         const nextPresent = updater(prevHistory.present);
         if (nextPresent === prevHistory.present) return prevHistory;
@@ -881,7 +898,7 @@ export const VisualEditorProvider: React.FC<VisualEditorProviderProps> = ({
       title?: string;
     }): string => {
       const rand = Math.random().toString(36).slice(2, 6);
-      const mediaKey = `inl_${Date.now().toString(36)}_${rand}`;
+      const mediaKey = `inl-${Date.now().toString(36)}-${rand}`;
       const nextText = insertInlineMediaTokenAtCursor(
         params.currentText,
         params.cursorOffset,
@@ -1726,352 +1743,475 @@ export const VisualEditorProvider: React.FC<VisualEditorProviderProps> = ({
     }
   }, [cloudAdminUser, getAdminHeaders, isAdminEligible]);
 
-  const saveAndPublish = useCallback(async (): Promise<{
-    ok: boolean;
-    error?: string;
-  }> => {
-    if (!isAdminEligible) {
-      return { ok: false, error: 'Administrator authentication required.' };
-    }
-
-    const preflight = canPublishVisualDraft({
-      activeUploadsCount,
-      failedUploadCount: failedUploadIds.length,
-    });
-    if (!preflight.allowed) {
-      setStatusNotice({ type: 'error', text: preflight.reason || 'Upload pending.' });
-      return { ok: false, error: preflight.reason };
-    }
-
-    setIsPublishing(true);
-    try {
-      const headers = await getAdminHeaders();
-      const snapshot = history.present;
-      const cleanOverrides = sanitizeLandingCopyOverrides(snapshot.copyOverrides);
-      const cleanMeta = sanitizeVisualEditorMeta({
-        textStyles: snapshot.textStyles,
-        mediaSettings: snapshot.mediaSettings,
-        updatedAt: Date.now(),
-      });
-      const cleanSections = resolvePageSections(snapshot.pageSections);
-      const cleanSection2 = sanitizeSection2SalesLetterDocument(
-        snapshot.section2SalesLetter
-      );
-      const deletedSlotIds = Array.from(
-        new Set([
-          ...Object.keys(liveSnapshotRef.current.assignments).filter(
-            (id) => !snapshot.assignments[id]
-          ),
-          ...Object.entries(snapshot.assignments)
-            .filter(
-              ([, rec]) =>
-                rec &&
-                (rec.visible === false ||
-                  !rec.secureUrl ||
-                  rec.resourceType === 'none')
-            )
-            .map(([id]) => id),
-        ])
-      );
-
-      const res = await fetch('/api/visual-editor/publish', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          copyOverrides: cleanOverrides,
-          textStyles: cleanMeta.textStyles,
-          mediaSettings: cleanMeta.mediaSettings,
-          pageSections: cleanSections,
-          section2SalesLetter: cleanSection2,
-          assignments: snapshot.assignments,
-          deletedSlotIds,
-        }),
-      });
-
-      const json = (await res.json().catch(() => null)) as {
-        error?: string;
-        updatedAt?: number;
-        landingCopy?: { overrides: LandingCopyOverrides; updatedAt: number };
-        pageLayout?: { sections: PageSectionConfig[]; updatedAt: number };
-        section2SalesLetter?: Section2SalesLetterDocument;
-        visualEditorMeta?: VisualEditorMeta;
-        assignments?: Record<string, SectionAssignmentRecord>;
-      } | null;
-
-      if (!res.ok || !json) {
-        const msg = json?.error || 'Could not publish changes. Please try again.';
-        setStatusNotice({ type: 'error', text: msg });
-        return { ok: false, error: msg };
+  const commitSnapshotPublish = useCallback(
+    async (opts: { silent: boolean }): Promise<{
+      ok: boolean;
+      error?: string;
+    }> => {
+      if (!isAdminEligible) {
+        return { ok: false, error: 'Administrator authentication required.' };
       }
 
-      const publishedAt = json.updatedAt || Date.now();
-      const committedCopy = json.landingCopy?.overrides || cleanOverrides;
-      const committedSections = json.pageLayout?.sections || cleanSections;
-      const committedSection2 =
-        json.section2SalesLetter || { ...cleanSection2, updatedAt: publishedAt };
-      const committedMeta = json.visualEditorMeta || {
-        ...cleanMeta,
-        updatedAt: publishedAt,
-      };
-      const committedAssignments = snapshot.assignments;
+      const preflight = canPublishVisualDraft({
+        activeUploadsCount,
+        failedUploadCount: failedUploadIds.length,
+      });
+      if (!preflight.allowed) {
+        if (!opts.silent) {
+          setStatusNotice({
+            type: 'error',
+            text: preflight.reason || 'Upload pending.',
+          });
+        }
+        return { ok: false, error: preflight.reason };
+      }
 
-      // Sync Firestore when authenticated as verified cloud admin
-      if (cloudAdminUser) {
-        try {
-          const [
-            { deleteDoc, doc, getDoc, serverTimestamp, setDoc },
-            { db },
-          ] = await Promise.all([
-            import('firebase/firestore'),
-            import('../firebase'),
-          ]);
+      if (publishInFlightRef.current) {
+        pendingRePublishRef.current = true;
+        return { ok: true };
+      }
 
-          // 1. Visual editor published metadata & delete draft doc
-          const pubRef = doc(
-            db,
-            'visualEditorDocs',
-            VISUAL_EDITOR_PUBLISHED_DOC_ID
-          );
-          const pubSnap = await getDoc(pubRef);
-          await setDoc(
-            pubRef,
-            {
-              docId: VISUAL_EDITOR_PUBLISHED_DOC_ID,
-              textStyles: committedMeta.textStyles,
-              mediaSettings: committedMeta.mediaSettings,
-              isPublic: true,
-              updatedByUid: cloudAdminUser.uid,
-              updatedAt: serverTimestamp(),
-              ...(pubSnap.exists() ? {} : { createdAt: serverTimestamp() }),
-            },
-            { merge: true }
-          );
-          await deleteDoc(
-            doc(db, 'visualEditorDocs', VISUAL_EDITOR_DRAFT_DOC_ID)
-          ).catch(() => {});
+      publishInFlightRef.current = true;
+      const targetRevision = draftRevisionRef.current;
+      if (opts.silent) {
+        setAutoPublishState('saving');
+      } else {
+        setIsPublishing(true);
+      }
 
-          // 2. Landing copy overrides (diff changed keys)
-          const allCopyKeys = new Set([
-            ...Object.keys(liveSnapshotRef.current.copyOverrides),
-            ...Object.keys(committedCopy),
-          ]);
-          for (const key of allCopyKeys) {
-            const val = committedCopy[key];
-            const prevVal = liveSnapshotRef.current.copyOverrides[key];
-            if (val === prevVal) continue;
-            const ref = doc(db, 'landingCopyOverrides', key);
-            if (val === undefined) {
-              await deleteDoc(ref).catch(() => {});
-            } else {
-              const def = getLandingCopyFieldDef(key);
-              if (!def) continue;
-              const existingSnap = await getDoc(ref);
-              await setDoc(ref, {
-                fieldKey: key,
-                sectionId: def.sectionId,
-                value: val,
+      try {
+        const headers = await getAdminHeaders();
+        const snapshot = history.present;
+        const cleanOverrides = sanitizeLandingCopyOverrides(
+          snapshot.copyOverrides
+        );
+        const cleanMeta = sanitizeVisualEditorMeta({
+          textStyles: snapshot.textStyles,
+          mediaSettings: snapshot.mediaSettings,
+          updatedAt: Date.now(),
+        });
+        const cleanSections = resolvePageSections(snapshot.pageSections);
+        const cleanSection2 = sanitizeSection2SalesLetterDocument(
+          snapshot.section2SalesLetter
+        );
+        const deletedSlotIds = Array.from(
+          new Set([
+            ...Object.keys(liveSnapshotRef.current.assignments).filter(
+              (id) => !snapshot.assignments[id]
+            ),
+            ...Object.entries(snapshot.assignments)
+              .filter(
+                ([, rec]) =>
+                  rec &&
+                  (rec.visible === false ||
+                    !rec.secureUrl ||
+                    rec.resourceType === 'none')
+              )
+              .map(([id]) => id),
+          ])
+        );
+
+        const res = await fetch('/api/visual-editor/publish', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            copyOverrides: cleanOverrides,
+            textStyles: cleanMeta.textStyles,
+            mediaSettings: cleanMeta.mediaSettings,
+            pageSections: cleanSections,
+            section2SalesLetter: cleanSection2,
+            assignments: snapshot.assignments,
+            deletedSlotIds,
+          }),
+        });
+
+        const json = (await res.json().catch(() => null)) as {
+          error?: string;
+          updatedAt?: number;
+          landingCopy?: { overrides: LandingCopyOverrides; updatedAt: number };
+          pageLayout?: { sections: PageSectionConfig[]; updatedAt: number };
+          section2SalesLetter?: Section2SalesLetterDocument;
+          visualEditorMeta?: VisualEditorMeta;
+          assignments?: Record<string, SectionAssignmentRecord>;
+        } | null;
+
+        if (!res.ok || !json) {
+          const msg =
+            json?.error || 'Could not publish changes. Please try again.';
+          if (opts.silent) {
+            setAutoPublishState('error');
+          } else {
+            setStatusNotice({ type: 'error', text: msg });
+          }
+          return { ok: false, error: msg };
+        }
+
+        const publishedAt = json.updatedAt || Date.now();
+        const committedCopy = json.landingCopy?.overrides || cleanOverrides;
+        const committedSections = json.pageLayout?.sections || cleanSections;
+        const committedSection2 =
+          json.section2SalesLetter || { ...cleanSection2, updatedAt: publishedAt };
+        const committedMeta = json.visualEditorMeta || {
+          ...cleanMeta,
+          updatedAt: publishedAt,
+        };
+        const committedAssignments = snapshot.assignments;
+
+        // Sync Firestore when authenticated as verified cloud admin
+        if (cloudAdminUser) {
+          try {
+            const [
+              { deleteDoc, doc, getDoc, serverTimestamp, setDoc },
+              { db },
+            ] = await Promise.all([
+              import('firebase/firestore'),
+              import('../firebase'),
+            ]);
+
+            const pubRef = doc(
+              db,
+              'visualEditorDocs',
+              VISUAL_EDITOR_PUBLISHED_DOC_ID
+            );
+            const pubSnap = await getDoc(pubRef);
+            await setDoc(
+              pubRef,
+              {
+                docId: VISUAL_EDITOR_PUBLISHED_DOC_ID,
+                textStyles: committedMeta.textStyles,
+                mediaSettings: committedMeta.mediaSettings,
                 isPublic: true,
                 updatedByUid: cloudAdminUser.uid,
                 updatedAt: serverTimestamp(),
-                ...(existingSnap.exists()
-                  ? {}
-                  : { createdAt: serverTimestamp() }),
+                ...(pubSnap.exists() ? {} : { createdAt: serverTimestamp() }),
+              },
+              { merge: true }
+            );
+            await deleteDoc(
+              doc(db, 'visualEditorDocs', VISUAL_EDITOR_DRAFT_DOC_ID)
+            ).catch(() => {});
+
+            const allCopyKeys = new Set([
+              ...Object.keys(liveSnapshotRef.current.copyOverrides),
+              ...Object.keys(committedCopy),
+            ]);
+            for (const key of allCopyKeys) {
+              const val = committedCopy[key];
+              const prevVal = liveSnapshotRef.current.copyOverrides[key];
+              if (val === prevVal) continue;
+              const ref = doc(db, 'landingCopyOverrides', key);
+              if (val === undefined) {
+                await deleteDoc(ref).catch(() => {});
+              } else {
+                const def = getLandingCopyFieldDef(key);
+                if (!def) continue;
+                const existingSnap = await getDoc(ref);
+                await setDoc(ref, {
+                  fieldKey: key,
+                  sectionId: def.sectionId,
+                  value: val,
+                  isPublic: true,
+                  updatedByUid: cloudAdminUser.uid,
+                  updatedAt: serverTimestamp(),
+                  ...(existingSnap.exists()
+                    ? {}
+                    : { createdAt: serverTimestamp() }),
+                });
+              }
+            }
+
+            const s2Ref = doc(
+              db,
+              'salesLetterDocuments',
+              SECTION2_SALES_LETTER_DOC_ID
+            );
+            const s2Snap = await getDoc(s2Ref);
+            await setDoc(s2Ref, {
+              docId: SECTION2_SALES_LETTER_DOC_ID,
+              kicker: committedSection2.kicker,
+              blocks: committedSection2.blocks,
+              isPublic: true,
+              updatedByUid: cloudAdminUser.uid,
+              updatedAt: serverTimestamp(),
+              ...(s2Snap.exists() ? {} : { createdAt: serverTimestamp() }),
+            });
+
+            for (const sec of committedSections) {
+              const secRef = doc(db, 'pageBuilderSections', sec.sectionId);
+              const secSnap = await getDoc(secRef);
+              await setDoc(secRef, {
+                sectionId: sec.sectionId,
+                kind: sec.kind,
+                title: sec.title,
+                anchorLabel: sec.anchorLabel || sec.title,
+                order: sec.order,
+                visible: sec.visible,
+                isPublic: true,
+                padding: sec.padding,
+                palette: sec.palette,
+                hiddenElements: sec.hiddenElements,
+                blocks: sec.blocks,
+                updatedByUid: cloudAdminUser.uid,
+                updatedAt: serverTimestamp(),
+                ...(secSnap.exists() ? {} : { createdAt: serverTimestamp() }),
               });
             }
-          }
 
-          // 3. Section 2 sales letter
-          const s2Ref = doc(
-            db,
-            'salesLetterDocuments',
-            SECTION2_SALES_LETTER_DOC_ID
-          );
-          const s2Snap = await getDoc(s2Ref);
-          await setDoc(s2Ref, {
-            docId: SECTION2_SALES_LETTER_DOC_ID,
-            kicker: committedSection2.kicker,
-            blocks: committedSection2.blocks,
-            isPublic: true,
-            updatedByUid: cloudAdminUser.uid,
-            updatedAt: serverTimestamp(),
-            ...(s2Snap.exists() ? {} : { createdAt: serverTimestamp() }),
-          });
-
-          // 4. Page Builder sections
-          for (const sec of committedSections) {
-            const secRef = doc(db, 'pageBuilderSections', sec.sectionId);
-            const secSnap = await getDoc(secRef);
-            await setDoc(secRef, {
-              sectionId: sec.sectionId,
-              kind: sec.kind,
-              title: sec.title,
-              anchorLabel: sec.anchorLabel || sec.title,
-              order: sec.order,
-              visible: sec.visible,
-              isPublic: true,
-              padding: sec.padding,
-              palette: sec.palette,
-              hiddenElements: sec.hiddenElements,
-              blocks: sec.blocks,
-              updatedByUid: cloudAdminUser.uid,
-              updatedAt: serverTimestamp(),
-              ...(secSnap.exists() ? {} : { createdAt: serverTimestamp() }),
-            });
-          }
-
-          // 5. Modified & deleted slot assignments
-          for (const delId of deletedSlotIds) {
-            if (!committedAssignments[delId]) {
-              await deleteDoc(doc(db, 'sectionAssignments', delId)).catch(() => {});
+            for (const delId of deletedSlotIds) {
+              if (!committedAssignments[delId]) {
+                await deleteDoc(doc(db, 'sectionAssignments', delId)).catch(
+                  () => {}
+                );
+              }
             }
+            for (const [slotId, rec] of Object.entries(committedAssignments)) {
+              const prevRec = liveSnapshotRef.current.assignments[slotId];
+              if (JSON.stringify(rec) === JSON.stringify(prevRec)) continue;
+              const slotRef = doc(db, 'sectionAssignments', slotId);
+              const slotSnap = await getDoc(slotRef);
+              await setDoc(slotRef, {
+                slotId: rec.slotId,
+                sectionId: rec.sectionId,
+                sectionName: rec.sectionName,
+                slotLabel: rec.slotLabel,
+                expectedType: rec.expectedType,
+                recommendedCategory: rec.recommendedCategory,
+                assignedAssetId: rec.assignedAssetId || '',
+                publicId: rec.publicId || '',
+                secureUrl: rec.secureUrl || '',
+                posterUrl: rec.posterUrl || '',
+                resourceType: rec.resourceType || 'none',
+                assetTitle: rec.assetTitle || '',
+                visible: rec.visible !== false,
+                displayOrder: rec.displayOrder ?? 1,
+                ...(rec.focalPosition
+                  ? { focalPosition: rec.focalPosition }
+                  : {}),
+                ...(rec.objectFit ? { objectFit: rec.objectFit } : {}),
+                ...(rec.altText !== undefined ? { altText: rec.altText } : {}),
+                updatedByUid: cloudAdminUser.uid,
+                updatedAt: serverTimestamp(),
+                ...(slotSnap.exists() ? {} : { createdAt: serverTimestamp() }),
+              });
+            }
+          } catch (fsErr) {
+            console.warn('Firestore publish sync warning:', fsErr);
           }
-          for (const [slotId, rec] of Object.entries(committedAssignments)) {
-            const prevRec = liveSnapshotRef.current.assignments[slotId];
-            if (JSON.stringify(rec) === JSON.stringify(prevRec)) continue;
-            const slotRef = doc(db, 'sectionAssignments', slotId);
-            const slotSnap = await getDoc(slotRef);
-            await setDoc(slotRef, {
-              slotId: rec.slotId,
-              sectionId: rec.sectionId,
-              sectionName: rec.sectionName,
-              slotLabel: rec.slotLabel,
-              expectedType: rec.expectedType,
-              recommendedCategory: rec.recommendedCategory,
-              assignedAssetId: rec.assignedAssetId || '',
-              publicId: rec.publicId || '',
-              secureUrl: rec.secureUrl || '',
-              posterUrl: rec.posterUrl || '',
-              resourceType: rec.resourceType || 'none',
-              assetTitle: rec.assetTitle || '',
-              visible: rec.visible !== false,
-              displayOrder: rec.displayOrder ?? 1,
-              ...(rec.focalPosition ? { focalPosition: rec.focalPosition } : {}),
-              ...(rec.objectFit ? { objectFit: rec.objectFit } : {}),
-              ...(rec.altText !== undefined ? { altText: rec.altText } : {}),
-              updatedByUid: cloudAdminUser.uid,
-              updatedAt: serverTimestamp(),
-              ...(slotSnap.exists() ? {} : { createdAt: serverTimestamp() }),
-            });
-          }
-        } catch (fsErr) {
-          console.warn('Firestore publish sync warning:', fsErr);
+        }
+
+        // Sync localStorage & notify public hooks
+        try {
+          window.localStorage.setItem(
+            LANDING_COPY_STORAGE_KEY,
+            JSON.stringify({ overrides: committedCopy, updatedAt: publishedAt })
+          );
+          window.dispatchEvent(new CustomEvent(LANDING_COPY_UPDATED_EVENT));
+
+          saveLocalPageLayoutPayload({
+            sections: committedSections,
+            updatedAt: publishedAt,
+          });
+          window.dispatchEvent(new CustomEvent(PAGE_LAYOUT_UPDATED_EVENT));
+
+          saveLocalSection2SalesLetter(committedSection2);
+
+          window.localStorage.setItem(
+            LOCAL_ASSIGNMENTS_STORAGE_KEY,
+            JSON.stringify(committedAssignments)
+          );
+          try {
+            const cachedPublicRaw = window.localStorage.getItem(
+              PUBLIC_ASSIGNMENTS_CACHE_KEY
+            );
+            const cachedPublic: Record<string, SectionAssignmentRecord> =
+              cachedPublicRaw ? JSON.parse(cachedPublicRaw) : {};
+            for (const delId of deletedSlotIds) {
+              delete cachedPublic[delId];
+            }
+            for (const [slotId, rec] of Object.entries(committedAssignments)) {
+              if (
+                rec &&
+                rec.visible !== false &&
+                rec.secureUrl &&
+                rec.resourceType !== 'none'
+              ) {
+                cachedPublic[slotId] = rec;
+              } else {
+                delete cachedPublic[slotId];
+              }
+            }
+            window.localStorage.setItem(
+              PUBLIC_ASSIGNMENTS_CACHE_KEY,
+              JSON.stringify(cachedPublic)
+            );
+          } catch {}
+
+          try {
+            const rawDeleted = window.localStorage.getItem(
+              LOCAL_DELETED_SLOTS_KEY
+            );
+            const deletedMap: Record<string, number> = rawDeleted
+              ? JSON.parse(rawDeleted)
+              : {};
+            for (const delId of deletedSlotIds) {
+              deletedMap[delId] = publishedAt;
+            }
+            for (const [slotId, rec] of Object.entries(committedAssignments)) {
+              if (
+                rec &&
+                rec.visible !== false &&
+                rec.secureUrl &&
+                rec.resourceType !== 'none'
+              ) {
+                delete deletedMap[slotId];
+              }
+            }
+            window.localStorage.setItem(
+              LOCAL_DELETED_SLOTS_KEY,
+              JSON.stringify(deletedMap)
+            );
+          } catch {}
+
+          window.dispatchEvent(
+            new CustomEvent('weekly-ai-tools-assignments-updated', {
+              detail: { deletedSlotIds },
+            })
+          );
+
+          window.localStorage.setItem(
+            VISUAL_EDITOR_PUBLISHED_LOCAL_KEY,
+            JSON.stringify(committedMeta)
+          );
+          window.localStorage.removeItem(VISUAL_EDITOR_DRAFT_LOCAL_KEY);
+          window.dispatchEvent(new CustomEvent(VISUAL_EDITOR_UPDATED_EVENT));
+        } catch {}
+
+        // Prevent liveSnapshot sync effect from wiping undo history or cursor focus
+        skipNextLiveSyncRef.current = true;
+        onCommitPublished({
+          copyOverrides: committedCopy,
+          pageSections: committedSections,
+          section2SalesLetter: committedSection2,
+          assignments: committedAssignments,
+          visualMeta: committedMeta,
+        });
+
+        lastPublishedRevisionRef.current = targetRevision;
+        lastPublishedMediaHashRef.current = JSON.stringify({
+          assignments: committedAssignments,
+          mediaSettings: committedMeta.mediaSettings,
+        });
+
+        const noNewerLocalEdits = draftRevisionRef.current === targetRevision;
+        if (!opts.silent) {
+          const publishedSnapshot: VisualEditorDraftSnapshot = {
+            copyOverrides: committedCopy,
+            textStyles: committedMeta.textStyles,
+            pageSections: committedSections,
+            section2SalesLetter: committedSection2,
+            assignments: committedAssignments,
+            mediaSettings: committedMeta.mediaSettings,
+            updatedAt: publishedAt,
+          };
+          setHistory(createHistoryStack(cloneSnapshot(publishedSnapshot)));
+          setStatusNotice({
+            type: 'success',
+            text: 'All edits published live to the website.',
+          });
+        }
+
+        if (noNewerLocalEdits) {
+          setHasUnsavedChanges(false);
+          setHasSavedServerDraft(false);
+        }
+        setAutoPublishState('saved');
+        return { ok: true };
+      } catch {
+        if (opts.silent) {
+          setAutoPublishState('error');
+        }
+        return { ok: false, error: 'Could not publish changes.' };
+      } finally {
+        publishInFlightRef.current = false;
+        if (!opts.silent) {
+          setIsPublishing(false);
+        }
+        if (
+          pendingRePublishRef.current &&
+          draftRevisionRef.current > lastPublishedRevisionRef.current
+        ) {
+          pendingRePublishRef.current = false;
+          setAutoPublishTick((t) => t + 1);
         }
       }
+    },
+    [
+      activeUploadsCount,
+      cloudAdminUser,
+      failedUploadIds.length,
+      getAdminHeaders,
+      history.present,
+      isAdminEligible,
+      onCommitPublished,
+    ]
+  );
 
-      // Sync localStorage & notify public hooks
-      try {
-        window.localStorage.setItem(
-          LANDING_COPY_STORAGE_KEY,
-          JSON.stringify({ overrides: committedCopy, updatedAt: publishedAt })
-        );
-        window.dispatchEvent(new CustomEvent(LANDING_COPY_UPDATED_EVENT));
+  const saveAndPublish = useCallback(
+    () => commitSnapshotPublish({ silent: false }),
+    [commitSnapshotPublish]
+  );
 
-        saveLocalPageLayoutPayload({
-          sections: committedSections,
-          updatedAt: publishedAt,
-        });
-        window.dispatchEvent(new CustomEvent(PAGE_LAYOUT_UPDATED_EVENT));
-
-        saveLocalSection2SalesLetter(committedSection2);
-
-        window.localStorage.setItem(
-          LOCAL_ASSIGNMENTS_STORAGE_KEY,
-          JSON.stringify(committedAssignments)
-        );
-        try {
-          const cachedPublicRaw = window.localStorage.getItem(
-            PUBLIC_ASSIGNMENTS_CACHE_KEY
-          );
-          const cachedPublic: Record<string, SectionAssignmentRecord> =
-            cachedPublicRaw ? JSON.parse(cachedPublicRaw) : {};
-          for (const delId of deletedSlotIds) {
-            delete cachedPublic[delId];
-          }
-          for (const [slotId, rec] of Object.entries(committedAssignments)) {
-            if (rec && rec.visible !== false && rec.secureUrl && rec.resourceType !== 'none') {
-              cachedPublic[slotId] = rec;
-            } else {
-              delete cachedPublic[slotId];
-            }
-          }
-          window.localStorage.setItem(
-            PUBLIC_ASSIGNMENTS_CACHE_KEY,
-            JSON.stringify(cachedPublic)
-          );
-        } catch {}
-
-        try {
-          const rawDeleted = window.localStorage.getItem(LOCAL_DELETED_SLOTS_KEY);
-          const deletedMap: Record<string, number> = rawDeleted
-            ? JSON.parse(rawDeleted)
-            : {};
-          for (const delId of deletedSlotIds) {
-            deletedMap[delId] = publishedAt;
-          }
-          for (const [slotId, rec] of Object.entries(committedAssignments)) {
-            if (rec && rec.visible !== false && rec.secureUrl && rec.resourceType !== 'none') {
-              delete deletedMap[slotId];
-            }
-          }
-          window.localStorage.setItem(
-            LOCAL_DELETED_SLOTS_KEY,
-            JSON.stringify(deletedMap)
-          );
-        } catch {}
-
-        window.dispatchEvent(
-          new CustomEvent('weekly-ai-tools-assignments-updated', {
-            detail: { deletedSlotIds },
-          })
-        );
-
-        window.localStorage.setItem(
-          VISUAL_EDITOR_PUBLISHED_LOCAL_KEY,
-          JSON.stringify(committedMeta)
-        );
-        window.localStorage.removeItem(VISUAL_EDITOR_DRAFT_LOCAL_KEY);
-        window.dispatchEvent(new CustomEvent(VISUAL_EDITOR_UPDATED_EVENT));
-      } catch {}
-
-      onCommitPublished({
-        copyOverrides: committedCopy,
-        pageSections: committedSections,
-        section2SalesLetter: committedSection2,
-        assignments: committedAssignments,
-        visualMeta: committedMeta,
-      });
-
-      const publishedSnapshot: VisualEditorDraftSnapshot = {
-        copyOverrides: committedCopy,
-        textStyles: committedMeta.textStyles,
-        pageSections: committedSections,
-        section2SalesLetter: committedSection2,
-        assignments: committedAssignments,
-        mediaSettings: committedMeta.mediaSettings,
-        updatedAt: publishedAt,
-      };
-      setHistory(createHistoryStack(cloneSnapshot(publishedSnapshot)));
-      setHasUnsavedChanges(false);
-      setHasSavedServerDraft(false);
-      setStatusNotice({
-        type: 'success',
-        text: 'All edits published live to the website.',
-      });
-      return { ok: true };
-    } finally {
-      setIsPublishing(false);
+  // Automatic immediate live publishing: ~150ms when adding/updating images, ~900ms while typing text
+  useEffect(() => {
+    if (
+      !isAdminEligible ||
+      !isEditMode ||
+      !hasUnsavedChanges ||
+      activeUploadsCount > 0 ||
+      failedUploadIds.length > 0 ||
+      isPublishing
+    ) {
+      return;
     }
+
+    const mediaHash = JSON.stringify({
+      assignments: history.present.assignments,
+      mediaSettings: history.present.mediaSettings,
+    });
+    const mediaChanged =
+      lastPublishedMediaHashRef.current !== '' &&
+      mediaHash !== lastPublishedMediaHashRef.current;
+
+    // Seed initial baseline without firing on initial mount
+    if (lastPublishedMediaHashRef.current === '') {
+      lastPublishedMediaHashRef.current = JSON.stringify({
+        assignments: liveSnapshotRef.current.assignments,
+        mediaSettings: liveSnapshotRef.current.mediaSettings,
+      });
+    }
+
+    const delayMs = mediaChanged ? 150 : 900;
+    const timer = window.setTimeout(() => {
+      void commitSnapshotPublish({ silent: true });
+    }, delayMs);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [
-    activeUploadsCount,
-    cloudAdminUser,
-    failedUploadIds.length,
-    getAdminHeaders,
-    history.present,
     isAdminEligible,
-    onCommitPublished,
+    isEditMode,
+    hasUnsavedChanges,
+    activeUploadsCount,
+    failedUploadIds.length,
+    isPublishing,
+    history.present,
+    autoPublishTick,
+    commitSnapshotPublish,
   ]);
 
   const isActivelyEditing = isAdminEligible && isEditMode && !isPreviewMode;
+  const isWritingFocused = isActivelyEditing && Boolean(selectedTextId);
 
   const value = useMemo<VisualEditorContextValue>(
     () => ({
@@ -2086,6 +2226,8 @@ export const VisualEditorProvider: React.FC<VisualEditorProviderProps> = ({
       canRedo: history.future.length > 0,
       isSavingDraft,
       isPublishing,
+      autoPublishState,
+      isWritingFocused,
       activeUploadsCount,
       failedUploadCount: failedUploadIds.length,
       statusNotice,
@@ -2175,6 +2317,8 @@ export const VisualEditorProvider: React.FC<VisualEditorProviderProps> = ({
       history.future.length,
       isSavingDraft,
       isPublishing,
+      autoPublishState,
+      isWritingFocused,
       activeUploadsCount,
       failedUploadIds.length,
       statusNotice,

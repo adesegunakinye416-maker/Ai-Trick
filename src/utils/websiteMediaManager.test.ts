@@ -14,10 +14,10 @@ import {
 } from './websiteMediaManager';
 import { SectionAssignmentRecord } from './mediaLibrary';
 
-test('WEBSITE_MEDIA_SECTIONS covers Hero, Problem, Solution, and Proof without inventing blank Pricing/CTA slots', () => {
+test('WEBSITE_MEDIA_SECTIONS covers Hero, Problem, Solution, Proof, and Bonus without inventing blank Pricing/CTA slots', () => {
   assert.deepEqual(
     WEBSITE_MEDIA_SECTIONS.map((s) => s.key),
-    ['hero', 'problem', 'solution', 'proof']
+    ['hero', 'problem', 'solution', 'proof', 'bonus']
   );
 
   const slotIds = CANONICAL_WEBSITE_MEDIA_SLOTS.map((s) => s.slotId);
@@ -47,6 +47,11 @@ test('WEBSITE_MEDIA_SECTIONS covers Hero, Problem, Solution, and Proof without i
   assert.ok(slotIds.includes('showcase-characters-feature-image'));
   assert.ok(slotIds.indexOf('proof-creation-1') < slotIds.indexOf('proof-feedback-1'));
   assert.ok(slotIds.includes('proof-telegram-screenshot-1'));
+  assert.ok(slotIds.includes('bonus-live-class-1'));
+  assert.ok(slotIds.includes('bonus-live-class-2'));
+  assert.ok(slotIds.includes('bonus-live-class-3'));
+  assert.ok(slotIds.includes('bonus-live-class-4'));
+  assert.ok(slotIds.includes('bonus-live-class-5'));
   assert.equal(
     slotIds.some((id) => id.includes('pricing') || id.includes('final-cta')),
     false
