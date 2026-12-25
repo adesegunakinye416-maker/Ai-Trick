@@ -129,12 +129,14 @@ export interface UnifiedSectionEditorProps {
       | 'proof-creation'
       | 'proof-screenshot'
       | 'solution-extra'
+      | 'hero-swipe'
   ) => SectionSlotDefinition | void;
   onAddBeforeAfterCard?: () => SectionSlotDefinition | void;
   onDeleteBeforeAfterCard?: (card: BeforeAfterSingleCard) => void;
   onAddProofCard?: (phase: ProofPhase) => SectionSlotDefinition | void;
   onDeleteProofCard?: (card: ProofGalleryCard) => void;
   onDeleteSolutionExtraSlot?: (slotId: string) => void;
+  onDeleteHeroSwipeSlot?: (slotId: string) => void;
   onUploadBatchToGroup?: (
     group:
       | 'owner-highlight'
@@ -151,6 +153,8 @@ export interface UnifiedSectionEditorProps {
     createdSlotIds: string[];
   }>;
   onJumpToOffers?: () => void;
+  focusBelowFaqToken?: number;
+  onJumpToBelowFaqSwipe?: () => void;
   section2SalesLetter?: Section2SalesLetterDocument | null;
   section2FallbackSeed?: Section2SeedMediaOptions;
   savingSection2?: boolean;
@@ -836,8 +840,11 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
   onAddProofCard,
   onDeleteProofCard,
   onDeleteSolutionExtraSlot,
+  onDeleteHeroSwipeSlot,
   onUploadBatchToGroup,
   onJumpToOffers,
+  focusBelowFaqToken = 0,
+  onJumpToBelowFaqSwipe,
   section2SalesLetter = null,
   section2FallbackSeed,
   savingSection2 = false,
@@ -856,7 +863,13 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
     'sales-letter' | 'all' | 'experiences' | 'creations' | 'telegram' | 'headings'
   >('sales-letter');
   const [pricingTab, setPricingTab] = useState<
-    'pricing' | 'before-you-join' | 'steps' | 'faq' | 'cta-footer' | 'search'
+    | 'pricing'
+    | 'before-you-join'
+    | 'steps'
+    | 'faq'
+    | 'swipe-below-faq'
+    | 'cta-footer'
+    | 'search'
   >('pricing');
   const [copySearch, setCopySearch] = useState('');
   const [pendingScrollSlotId, setPendingScrollSlotId] = useState<string | null>(
@@ -898,6 +911,19 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
   useEffect(() => {
     setDraftValues(buildDraftMap(savedOverrides));
   }, [savedOverrides]);
+
+  useEffect(() => {
+    if (!focusBelowFaqToken || sectionTab !== 'pricing-faq-footer') return;
+    setPricingTab('swipe-below-faq');
+    if (typeof window !== 'undefined') {
+      const timer = window.setTimeout(() => {
+        document
+          .getElementById('admin-below-faq-swipe-images')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 100);
+      return () => window.clearTimeout(timer);
+    }
+  }, [focusBelowFaqToken, sectionTab]);
 
   useEffect(() => {
     if (!pendingScrollSlotId || typeof document === 'undefined') return;
@@ -1271,7 +1297,10 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
         {saveBar}
 
         {/* Paired Hero Headlines + Hero Video/Poster Visuals */}
-        <section className="rounded-2xl border border-[#F5F6F8]/12 bg-[#161A2E] p-5 sm:p-6 space-y-6">
+        <section
+          id="admin-hero-main-card"
+          className="scroll-mt-24 rounded-2xl border border-[#F5F6F8]/12 bg-[#161A2E] p-5 sm:p-6 space-y-6"
+        >
           <div className="border-b border-[#F5F6F8]/10 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <p className="text-xs font-mono-num text-[#C8F542]">
@@ -1281,15 +1310,26 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
                 Hero Copy & Video Side-by-Side
               </h2>
             </div>
-            {onJumpToOffers && (
-              <button
-                type="button"
-                onClick={onJumpToOffers}
-                className="rounded-xl border border-[#8B5CF6]/40 bg-[#8B5CF6]/15 px-3 py-1.5 text-xs font-semibold text-[#F5F6F8] hover:bg-[#8B5CF6]/30 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                Edit Hero Pricing &amp; Offer
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onJumpToBelowFaqSwipe && (
+                <button
+                  type="button"
+                  onClick={onJumpToBelowFaqSwipe}
+                  className="rounded-xl border border-[#C8F542]/45 bg-[#C8F542]/10 px-3 py-1.5 text-xs font-semibold text-[#C8F542] hover:bg-[#C8F542]/20 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Swipe Images Below FAQ →
+                </button>
+              )}
+              {onJumpToOffers && (
+                <button
+                  type="button"
+                  onClick={onJumpToOffers}
+                  className="rounded-xl border border-[#8B5CF6]/40 bg-[#8B5CF6]/15 px-3 py-1.5 text-xs font-semibold text-[#F5F6F8] hover:bg-[#8B5CF6]/30 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Edit Hero Pricing &amp; Offer
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
@@ -3160,6 +3200,9 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
     if (pricingTab === 'faq') {
       return LANDING_COPY_FIELDS.filter((f) => f.sectionId === 'faq');
     }
+    if (pricingTab === 'swipe-below-faq') {
+      return [];
+    }
     if (pricingTab === 'cta-footer') {
       return LANDING_COPY_FIELDS.filter(
         (f) => f.sectionId === 'final-cta' || f.sectionId === 'footer'
@@ -3192,6 +3235,10 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
     group.fields.push(field);
   }
 
+  const belowFaqSwipeCount = allSlots.filter((s) =>
+    s.slotId.startsWith('hero-swipe-media-')
+  ).length;
+
   return (
     <div className="space-y-6">
       {saveBar}
@@ -3204,6 +3251,11 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
               { id: 'before-you-join', label: 'Before You Join' },
               { id: 'steps', label: 'How To Join Steps' },
               { id: 'faq', label: 'FAQ Questions' },
+              {
+                id: 'swipe-below-faq',
+                label: `Swipe Images Below FAQ (${belowFaqSwipeCount})`,
+                accent: true,
+              },
               { id: 'cta-footer', label: 'Final CTA & Footer' },
               { id: 'search', label: 'Search All Copy' },
             ] as const
@@ -3215,6 +3267,8 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
               className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 pricingTab === tab.id
                   ? 'bg-[#C8F542] text-[#101323]'
+                  : 'accent' in tab && tab.accent
+                  ? 'border border-[#C8F542]/45 bg-[#101323] text-[#C8F542] hover:bg-[#C8F542]/15'
                   : 'bg-[#101323] text-[#9BA3B8] hover:text-[#F5F6F8]'
               }`}
             >
@@ -3250,6 +3304,103 @@ export const UnifiedSectionEditor: React.FC<UnifiedSectionEditorProps> = ({
           />
         </div>
       )}
+
+      {(pricingTab === 'swipe-below-faq' ||
+        pricingTab === 'faq' ||
+        pricingTab === 'cta-footer') && (() => {
+        const belowFaqSwipeSlots = allSlots
+          .filter((s) => s.slotId.startsWith('hero-swipe-media-'))
+          .sort((a, b) => {
+            const orderA = assignments[a.slotId]?.displayOrder ?? a.defaultOrder ?? 0;
+            const orderB = assignments[b.slotId]?.displayOrder ?? b.defaultOrder ?? 0;
+            return orderA - orderB;
+          });
+
+        return (
+          <section
+            id="admin-below-faq-swipe-images"
+            className="scroll-mt-24 rounded-2xl border border-[#C8F542]/40 bg-[#161A2E] p-5 sm:p-6 space-y-5"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F5F6F8]/10 pb-4">
+              <div>
+                <p className="text-xs font-mono-num text-[#C8F542]">
+                  Last Section · Below FAQ ({belowFaqSwipeSlots.length}{' '}
+                  {belowFaqSwipeSlots.length === 1 ? 'Image' : 'Images'})
+                </p>
+                <h2 className="mt-1 text-lg font-bold text-[#F5F6F8]">
+                  Swipe Images Below FAQ
+                </h2>
+                <p className="text-xs text-[#9BA3B8] mt-1">
+                  Each image swipes smoothly from right to left as the final section below the FAQ, stays visible for about 4.5 seconds, then swipes out for the next image—with no write-up and the &ldquo;I&apos;m Ready to join Now&rdquo; button below.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const created = onAddDynamicSlot('hero-swipe');
+                  if (created) {
+                    setPendingScrollSlotId(created.slotId);
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#C8F542] px-4 py-2.5 text-xs sm:text-sm font-extrabold text-[#101323] hover:bg-[#d4f862] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Add Image</span>
+              </button>
+            </div>
+
+            {belowFaqSwipeSlots.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[#F5F6F8]/20 bg-[#101323]/60 px-4 py-8 text-center">
+                <p className="text-sm font-semibold text-[#F5F6F8]">
+                  No swipe images added yet
+                </p>
+                <p className="mt-1 text-xs text-[#9BA3B8]">
+                  Click &ldquo;Add Image&rdquo; to upload one or more images to rotate right-to-left right beneath the FAQ section.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {belowFaqSwipeSlots.map((slotDef, idx) => (
+                  <article
+                    key={slotDef.slotId}
+                    data-unified-card={slotDef.slotId}
+                    className="rounded-xl border border-[#F5F6F8]/12 bg-[#101323]/75 p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2 border-b border-[#F5F6F8]/10 pb-2">
+                      <span className="text-xs font-mono-num font-bold text-[#C8F542]">
+                        Swipe Image {String(idx + 1).padStart(2, '0')}
+                      </span>
+                      {onDeleteHeroSwipeSlot && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteHeroSwipeSlot(slotDef.slotId)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-red-500/35 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-300 hover:bg-red-500/20 cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Remove</span>
+                        </button>
+                      )}
+                    </div>
+                    <SlotMediaPanel
+                      slotDef={slotDef}
+                      assignment={assignments[slotDef.slotId]}
+                      aspectHint="auto"
+                      cardTitleForCrop={`Below FAQ Swipe Image ${idx + 1}`}
+                      onUploadFile={onUploadFileToSlot}
+                      onOpenLibrary={onOpenAssetPicker}
+                      onOpenCrop={onOpenCropModal}
+                      onOpenPreview={onOpenPreview}
+                      onToggleVisible={onToggleSlotVisible}
+                      onUpdatePresentation={onUpdateSlotPresentation}
+                      onClearSlot={onClearSlot}
+                    />
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       <div className="space-y-5">
         {groupedPricingFields.map((group) => (

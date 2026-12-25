@@ -61,7 +61,7 @@ export const ADMIN_NAV_SECTIONS = [
     id: 'pricing-faq-footer',
     label: 'Pricing, FAQ & Footer',
     shortLabel: 'Pricing & FAQ',
-    description: 'Edit Pricing card highlights, Membership benefits, Join steps, FAQ questions, Final CTA, and Footer copy',
+    description: 'Edit Pricing card highlights, Membership benefits, Join steps, FAQ questions, Swipe Images Below FAQ, Final CTA, and Footer copy',
   },
   {
     id: 'offer-management',
@@ -781,7 +781,7 @@ export function mergeCanonicalAndDynamicSlots(
 
   Object.values(assignments).forEach((record) => {
     if (!knownIds.has(record.slotId)) {
-      let aspectRatio: '16:9' | '4:3' | '1:1' | '9:16' = '16:9';
+      let aspectRatio: SectionSlotDefinition['aspectRatio'] = '16:9';
       let subGroup = 'Additional Gallery Items';
 
       if (record.slotId.startsWith('mockup-screen-')) {
@@ -814,6 +814,9 @@ export function mergeCanonicalAndDynamicSlots(
       } else if (record.slotId.startsWith('solution-extra-media-')) {
         aspectRatio = '16:9';
         subGroup = 'Extra Showcase Media';
+      } else if (record.slotId.startsWith('hero-swipe-media-')) {
+        aspectRatio = 'auto';
+        subGroup = 'Hero Swipe Images';
       }
 
       merged.push({
@@ -852,7 +855,8 @@ export function buildDynamicSlotDefinition(
     | 'proof-creation'
     | 'proof-screenshot'
     | 'student-creation'
-    | 'solution-extra',
+    | 'solution-extra'
+    | 'hero-swipe',
   existingSlots: SectionSlotDefinition[]
 ): SectionSlotDefinition {
   const uniqueSuffix = `${Date.now().toString(36).slice(-5)}${Math.random()
@@ -1041,6 +1045,29 @@ export function buildDynamicSlotDefinition(
       defaultOrder: Math.max(4, maxOrder) + 1,
       aspectRatio: '16:9',
       subGroup: 'Extra Showcase Media',
+      isDynamic: true,
+    };
+  }
+
+  if (targetGroup === 'hero-swipe') {
+    const groupSlots = existingSlots.filter((s) =>
+      s.slotId.startsWith('hero-swipe-media-')
+    );
+    const count = groupSlots.length + 1;
+    const maxOrder = groupSlots.reduce(
+      (max, s) => Math.max(max, s.defaultOrder || 0),
+      0
+    );
+    return {
+      slotId: `hero-swipe-media-${count}-${uniqueSuffix}`,
+      sectionId: 'hero',
+      sectionName: 'Hero Section',
+      slotLabel: `Hero Swipe Image ${count}`,
+      expectedType: 'image',
+      recommendedCategory: 'General Website Media',
+      defaultOrder: maxOrder + 1,
+      aspectRatio: 'auto',
+      subGroup: 'Hero Swipe Images',
       isDynamic: true,
     };
   }

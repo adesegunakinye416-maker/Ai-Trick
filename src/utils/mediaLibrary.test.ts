@@ -562,3 +562,39 @@ test('buildDynamicSlotDefinition creates solution-extra media slots and mergeCan
   assert.equal(found?.subGroup, 'Extra Showcase Media');
   assert.equal(found?.isDynamic, true);
 });
+
+test('buildDynamicSlotDefinition creates hero-swipe image slots and merges them with auto aspect', () => {
+  const newSlot = buildDynamicSlotDefinition('hero-swipe', []);
+  assert.equal(newSlot.slotId.startsWith('hero-swipe-media-1-'), true);
+  assert.equal(newSlot.sectionId, 'hero');
+  assert.equal(newSlot.expectedType, 'image');
+  assert.equal(newSlot.aspectRatio, 'auto');
+  assert.equal(newSlot.subGroup, 'Hero Swipe Images');
+  assert.equal(newSlot.isDynamic, true);
+
+  const merged = mergeCanonicalAndDynamicSlots([], {
+    [newSlot.slotId]: {
+      slotId: newSlot.slotId,
+      sectionId: newSlot.sectionId,
+      sectionName: newSlot.sectionName,
+      slotLabel: newSlot.slotLabel,
+      expectedType: 'image',
+      recommendedCategory: 'General Website Media',
+      assignedAssetId: 'asset_swipe_1',
+      publicId: 'weekly_ai_tools/swipe_1',
+      secureUrl: 'https://res.cloudinary.com/demo/image/upload/v1/swipe_1.jpg',
+      posterUrl: '',
+      resourceType: 'image',
+      assetTitle: 'Swipe Image 1',
+      visible: true,
+      displayOrder: newSlot.defaultOrder,
+      updatedByUid: 'admin_1',
+    },
+  });
+
+  const found = merged.find((s) => s.slotId === newSlot.slotId);
+  assert.ok(found, 'hero-swipe-media slot should be merged');
+  assert.equal(found?.aspectRatio, 'auto');
+  assert.equal(found?.subGroup, 'Hero Swipe Images');
+});
+

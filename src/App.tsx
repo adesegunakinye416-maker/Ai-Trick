@@ -4,6 +4,7 @@
  */
 
 import { fetchContentJsonWithStaticFallback } from './utils/staticContentFallback';
+import { HeroSwipeShowcaseSection } from './components/HeroSwipeShowcaseSection';
 import React, {
   Suspense,
   useState,
@@ -2367,6 +2368,13 @@ const LandingPageContent: React.FC<LandingPageContentProps> = ({
             {renderPageSection(sec)}
           </SectionArrangementWrapper>
         ))}
+
+        {/* Final section directly below FAQ: right-to-left swiping images + "I'm Ready to join Now" */}
+        <HeroSwipeShowcaseSection
+          assignments={activeAssignments}
+          whatsAppUrl={whatsAppUrl}
+          onInitiateCheckout={handleInitiateCheckout}
+        />
       </main>
 
       {/* Introductory Offer Expired & One-Time Last Chance Recovery Modal (lazy-loaded on demand) */}

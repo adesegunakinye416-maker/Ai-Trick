@@ -31,6 +31,33 @@
       "sectionName": "Proof & Results Section",
       "_localPublishAt": 1798164646236
     },
+    "hero-swipe-media-1-ztbbyh3h": {
+      "slotId": "hero-swipe-media-1-ztbbyh3h",
+      "sectionId": "hero",
+      "sectionName": "Hero Section",
+      "slotLabel": "Hero Swipe Image 1",
+      "expectedType": "image",
+      "recommendedCategory": "General Website Media",
+      "assignedAssetId": "asset_1798203351385_lzucw1",
+      "publicId": "weekly_ai_tools/cq3alvkbt9oiaogiqvyv",
+      "secureUrl": "https://res.cloudinary.com/militotech/image/upload/c_crop,x_0,y_173,w_720,h_1254/v1798203350/weekly_ai_tools/cq3alvkbt9oiaogiqvyv.jpg",
+      "posterUrl": "",
+      "resourceType": "image",
+      "assetTitle": "1003446800",
+      "visible": true,
+      "displayOrder": 1,
+      "focalPosition": "center",
+      "objectFit": "cover",
+      "altText": "Hero Swipe Image 1",
+      "updatedByUid": "Nzc1pTQAyIPy3I7NjbQiQBAB7M03",
+      "createdAt": {
+        "type": "firestore/timestamp/1.0",
+        "seconds": 1798203353,
+        "nanoseconds": 54000000
+      },
+      "updatedAt": 1798203395155,
+      "_localPublishAt": 1798203396197
+    },
     "owner-brand-image": {
       "slotId": "owner-brand-image",
       "sectionId": "the-problem",
@@ -1220,6 +1247,28 @@
       "altText": "AI action and sci-fi sequence showcase",
       "_localPublishAt": 1798164646236
     },
+    "hero-swipe-media-2-zvskzt0u": {
+      "slotId": "hero-swipe-media-2-zvskzt0u",
+      "sectionId": "hero",
+      "sectionName": "Hero Section",
+      "slotLabel": "Hero Swipe Image 2",
+      "expectedType": "image",
+      "recommendedCategory": "General Website Media",
+      "assignedAssetId": "asset_1798203428268_i1h1ff",
+      "publicId": "weekly_ai_tools/bp1fc63mxr9ak14ynhgl",
+      "secureUrl": "https://res.cloudinary.com/militotech/image/upload/v1798203427/weekly_ai_tools/bp1fc63mxr9ak14ynhgl.jpg",
+      "posterUrl": "",
+      "resourceType": "image",
+      "assetTitle": "1003472535",
+      "visible": true,
+      "displayOrder": 2,
+      "focalPosition": "center",
+      "objectFit": "cover",
+      "altText": "Hero Swipe Image 2",
+      "updatedByUid": "Nzc1pTQAyIPy3I7NjbQiQBAB7M03",
+      "createdAt": "2026-12-25T12:57:09.282Z",
+      "updatedAt": "2026-12-25T12:57:09.282Z"
+    },
     "hero-primary-video": {
       "slotId": "hero-primary-video",
       "sectionId": "hero",
@@ -1239,6 +1288,6 @@
       "_localPublishAt": 1798164646236
     }
   },
-  "fetchedAt": 1798166285085,
+  "fetchedAt": 1798204029939,
   "deletedSlots": {}
 }

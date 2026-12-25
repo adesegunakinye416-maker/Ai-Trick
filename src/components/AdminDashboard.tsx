@@ -201,6 +201,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Reconstructed Website Section & Admin Navigation State
   const [activeNav, setActiveNav] = useState<AdminNavSectionId>('overview');
+  const [focusBelowFaqToken, setFocusBelowFaqToken] = useState(0);
 
   // Firestore + Local synced collections
   const [assets, setAssets] = useState<MediaAssetRecord[]>(() => {
@@ -1909,6 +1910,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       | 'proof-creation'
       | 'proof-screenshot'
       | 'solution-extra'
+      | 'hero-swipe'
   ): SectionSlotDefinition => {
     const newSlot = buildDynamicSlotDefinition(group, allSlots);
     const nowMs = Date.now();
@@ -2134,6 +2136,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setUploadStatusMsg({
       type: 'info',
       text: 'Removed extra showcase media card.',
+    });
+  };
+
+  const handleDeleteHeroSwipeSlot = async (slotId: string) => {
+    if (!slotId || !slotId.startsWith('hero-swipe-media-')) return;
+
+    updateLocalAssignments((prev) => {
+      const next = { ...prev };
+      delete next[slotId];
+      return next;
+    });
+
+    if (user && isAuthorizedCloudAdmin) {
+      try {
+        await deleteDoc(doc(db, 'sectionAssignments', slotId));
+      } catch (error) {
+        handleFirestoreError(
+          error,
+          OperationType.DELETE,
+          `sectionAssignments/${slotId}`
+        );
+      }
+    }
+
+    await syncAssignmentsToServer({ deletes: [slotId] });
+
+    setUploadStatusMsg({
+      type: 'info',
+      text: 'Removed hero swipe image.',
     });
   };
 
@@ -3755,6 +3786,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }, 120);
   };
 
+  const belowFaqSwipeSlotsCount = allSlots.filter((s) =>
+    s.slotId.startsWith('hero-swipe-media-')
+  ).length;
+
+  const jumpToBelowFaqSwipeImages = () => {
+    setActiveNav('pricing-faq-footer');
+    setFocusBelowFaqToken((n) => n + 1);
+  };
+
   // Slots for dedicated section screens
   const heroSlots = allSlots
     .filter((s) => s.sectionId === 'hero')
@@ -4290,6 +4330,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         className="inline-flex items-center gap-1.5 rounded-lg border border-[#C8F542]/45 bg-[#101323] px-3 py-1.5 text-xs font-bold text-[#C8F542] hover:bg-[#C8F542]/15 cursor-pointer"
                       >
                         <span>Edit &ldquo;Over 3,000 students...&rdquo; Highlight Cards</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={jumpToBelowFaqSwipeImages}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#C8F542]/60 bg-[#C8F542]/15 px-3 py-1.5 text-xs font-bold text-[#C8F542] hover:bg-[#C8F542]/25 cursor-pointer"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          Swipe Images Below FAQ ({belowFaqSwipeSlotsCount})
+                        </span>
                       </button>
                       <button
                         type="button"
@@ -5137,8 +5187,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onAddProofCard={handleAddProofCard}
                 onDeleteProofCard={handleDeleteProofCard}
                 onDeleteSolutionExtraSlot={handleDeleteSolutionExtraSlot}
+                onDeleteHeroSwipeSlot={handleDeleteHeroSwipeSlot}
                 onUploadBatchToGroup={handleUnifiedBatchUploadToGroup}
                 onJumpToOffers={() => setActiveNav('offer-management')}
+                focusBelowFaqToken={focusBelowFaqToken}
+                onJumpToBelowFaqSwipe={jumpToBelowFaqSwipeImages}
                 section2SalesLetter={section2SalesLetterDoc}
                 section2FallbackSeed={{
                   assignments,
