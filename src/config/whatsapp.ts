@@ -12,6 +12,30 @@ export const WHATSAPP_CTA_CONFIG = {
     "Hello! I'm interested in getting access to Weekly AI Tools at the introductory price of ₦2,000. Please send me the payment and access details.",
 } as const;
 
+/**
+ * Per-link WhatsApp destination override.
+ * A partner can share this same landing page with their own WhatsApp number
+ * attached to the link, e.g. https://site/?wa=2348012345678
+ * Every GET ACCESS button on that visit then opens the partner's WhatsApp
+ * instead of the site owner's. Digits only, 7-15 characters; anything else
+ * is ignored and the owner's number is used.
+ */
+function resolveLinkWhatsAppOverride(): string | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  try {
+    const raw = new URLSearchParams(window.location.search).get('wa') || '';
+    const digits = raw.replace(/[^0-9]/g, '');
+    return digits.length >= 7 && digits.length <= 15 ? digits : null;
+  } catch {
+    return null;
+  }
+}
+
+export const LINK_WHATSAPP_OVERRIDE: string | null =
+  resolveLinkWhatsAppOverride();
+
 export const LEGACY_WHATSAPP_MESSAGE_TEMPLATE =
   'Hello, I want to join the Weekly AI Tools private Telegram membership ({PRICE} one-time payment). Please share the payment details and channel access instructions.';
 
@@ -33,8 +57,10 @@ export function buildWhatsAppCtaUrl(
   message: string = WHATSAPP_CTA_CONFIG.defaultMessage
 ): string {
   const cleanPhone = (phoneNumber || '').replace(/[^0-9]/g, '');
-  const targetPhone =
+  const fallbackPhone =
     cleanPhone.length >= 7 ? cleanPhone : WHATSAPP_CTA_CONFIG.cleanPhoneNumber;
+  // A ?wa= override on the link always wins, for every CTA on the page.
+  const targetPhone = LINK_WHATSAPP_OVERRIDE ?? fallbackPhone;
   const encodedText = encodeWhatsAppMessage(
     message || WHATSAPP_CTA_CONFIG.defaultMessage
   );
