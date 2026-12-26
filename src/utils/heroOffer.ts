@@ -563,9 +563,20 @@ export function resolveHeroOfferPresentation(
       ? Math.min(visitorExpiryTimestampMs, fixedEndMs)
       : visitorExpiryTimestampMs ?? fixedEndMs;
 
-  const explicitState = meta?.state;
-  const recoveryUsed = Boolean(meta?.recoveryUsed);
-  const purchased = Boolean(meta?.purchased || explicitState === 'PURCHASED');
+  const rawExplicitState = meta?.state;
+  const rawRecoveryUsed = Boolean(meta?.recoveryUsed);
+  const purchased = Boolean(meta?.purchased || rawExplicitState === 'PURCHASED');
+
+  // PERMANENT PRICE MODE (Dec 26, 2026): the introductory price never
+  // expires. Every visitor, on every visit, always sees the introductory
+  // price with the regular price shown as a struck-through comparison.
+  // Stored visitor countdowns, past expiry states and recovery offers are
+  // ignored, and the countdown block never renders.
+  const permanentOfferActive = !purchased;
+  const explicitState: OfferLifecycleState | undefined = permanentOfferActive
+    ? 'INITIAL_OFFER_ACTIVE'
+    : rawExplicitState;
+  const recoveryUsed = permanentOfferActive ? false : rawRecoveryUsed;
 
   const genuineDeadlineActive =
     isGenuineCountdownConfigured(config, nowMs) ||
@@ -583,6 +594,9 @@ export function resolveHeroOfferPresentation(
   const timeZeroReached =
     genuineDeadlineActive && effectiveExpiryMs !== null && countdown.isExpired;
 
+  // A stored visitor countdown can never expire the permanent price.
+  const effectiveTimeZeroReached = permanentOfferActive ? false : timeZeroReached;
+
   // Derive authoritative UI lifecycle state (strictly forward-only)
   let offerState: OfferLifecycleState;
   if (purchased) {
@@ -592,10 +606,10 @@ export function resolveHeroOfferPresentation(
   } else if (explicitState === 'RECOVERY_OFFER_EXPIRED') {
     offerState = 'RECOVERY_OFFER_EXPIRED';
   } else if (explicitState === 'RECOVERY_OFFER_ACTIVE' || recoveryUsed) {
-    offerState = timeZeroReached
+    offerState = effectiveTimeZeroReached
       ? 'RECOVERY_OFFER_EXPIRED'
       : 'RECOVERY_OFFER_ACTIVE';
-  } else if (explicitState === 'INITIAL_OFFER_EXPIRED' || timeZeroReached) {
+  } else if (explicitState === 'INITIAL_OFFER_EXPIRED' || effectiveTimeZeroReached) {
     offerState = 'INITIAL_OFFER_EXPIRED';
   } else {
     offerState = 'INITIAL_OFFER_ACTIVE';
@@ -726,10 +740,12 @@ export function resolveHeroOfferPresentation(
     showCountdown:
       isPurchased
         ? false
-        : isGenuineCountdownConfigured(config, nowMs) ||
-          isRecoveryActive ||
-          isInitialExpired ||
-          isRecoveryExpired,
+        : permanentOfferActive
+          ? false
+          : isGenuineCountdownConfigured(config, nowMs) ||
+            isRecoveryActive ||
+            isInitialExpired ||
+            isRecoveryExpired,
     isExpired,
     isInitialExpired,
     isRecoveryActive,
