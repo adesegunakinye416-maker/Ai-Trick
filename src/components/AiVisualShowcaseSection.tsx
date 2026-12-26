@@ -233,16 +233,6 @@ const StripVideoCard: React.FC<StripVideoCardProps> = ({
         </span>
       ) : null}
 
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute bottom-2.5 right-3 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-[#C8F542] backdrop-blur-xs transition-transform group-hover:scale-105"
-      >
-        {isVideo ? (
-          <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-        ) : (
-          <Expand className="w-3.5 h-3.5" />
-        )}
-      </span>
     </button>
   );
 };

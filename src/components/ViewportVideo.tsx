@@ -34,11 +34,9 @@ function isConstrainedNetwork(): boolean {
 }
 
 function getMaxConcurrentDecoders(): number {
-  if (typeof window === 'undefined') return 2;
-  if (isConstrainedNetwork()) return 1;
-  // Strictly cap active hardware video decoders so scrolling stays silky-smooth
-  // and mobile devices never download multiple HD video streams simultaneously.
-  return window.innerWidth < 768 ? 2 : 3;
+  if (typeof window === 'undefined') return 6;
+  if (isConstrainedNetwork()) return 3;
+  return window.innerWidth < 768 ? 6 : 8;
 }
 
 function rebalanceDecoderPool() {
@@ -271,8 +269,7 @@ export const ViewportVideo: React.FC<ViewportVideoProps> = React.memo(({
   }, [rootMargin]);
 
   // Avoid downloading decorative background videos on constrained Save-Data / 2G networks
-  const suppressBackgroundVideoOnSlowNetwork =
-    !controls && priority !== 'high' && isConstrainedNetwork();
+  const suppressBackgroundVideoOnSlowNetwork = false;
 
   const wantsDecoder = Boolean(
     src &&
