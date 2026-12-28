@@ -21,7 +21,6 @@ export interface HeroSwipeShowcaseSectionProps {
 export const HeroSwipeShowcaseSection: React.FC<HeroSwipeShowcaseSectionProps> = React.memo(({
   assignments,
   whatsAppUrl,
-  onInitiateCheckout,
 }) => {
   const ve = useOptionalVisualEditor();
   const isActivelyEditing = Boolean(ve?.isActivelyEditing);
@@ -206,10 +205,6 @@ export const HeroSwipeShowcaseSection: React.FC<HeroSwipeShowcaseSectionProps> =
               if (isActivelyEditing) {
                 e.preventDefault();
                 return;
-              }
-              if (onInitiateCheckout) {
-                e.preventDefault();
-                onInitiateCheckout('hero-swipe');
               }
             }}
             className="inline-flex w-full sm:w-auto sm:min-w-[300px] items-center justify-center min-h-[54px] rounded-xl bg-[#C8F542] px-8 py-3.5 text-sm sm:text-base font-extrabold tracking-wide text-[#101114] hover:bg-[#d4f862] transition-colors shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F542] cursor-pointer"
